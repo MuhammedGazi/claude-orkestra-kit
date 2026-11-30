@@ -30,8 +30,8 @@ Bu düzen, Claude Pro ($20) ve Google Antigravity Pro aboneliklerini birlikte en
 | Rol / Kod | Model | Havuz | Görev |
 |---|---|---|---|
 | **Opus (Şef)** | Opus 5.5 ana oturum | Claude | Plan, mimari karar, görev dosyası, kabul/ret, `STATE.md`, commit (kod yazmaz) |
-| **carbon-high/medium/low** | Gemini 4 Carbon (`xhigh` yok) | Google "Gemini Models" (ortak) | En güçlü: `KRİTİK` yazımın ilk adayı (`carbon-high`), ikinci görüş/mimari danışma (`carbon-medium`), `KRİTİK` çapraz inceleme |
-| **neon-xhigh/high/medium/low** | Gemini 4 Neon | Google "Gemini Models" (ortak) | Dalga planlayıcı (`neon-high`), zor backend, `KRİTİK` ikinci aday (`neon-xhigh`), orta işte Hydrogen'in yedeği |
+| **carbon-high/medium/low** | Gemini 4 Carbon (`xhigh` yok) | Google "Gemini Models" (ortak) | En güçlü ama seyrek kullanılır: ikinci görüş/mimari danışma (`carbon-medium`), `KRİTİK` çapraz inceleme (`consult carbon-high`), yalnız Neon takılınca yazım yedeği |
+| **neon-xhigh/high/medium/low** | Gemini 4 Neon | Google "Gemini Models" (ortak) | Dalga planlayıcı (`neon-high`), zor backend, `KRİTİK` yazımın ilk adayı (`neon-xhigh`), orta işte Hydrogen'in yedeği |
 | **hydrogen-xhigh/high/medium/low** | Gemini 4 Hydrogen | Google "Gemini Models" (ortak, bol) | Ana işçi: CRUD, DTO, validator, unit test, Angular iskelet, tarama/harita (`low`/`medium`), orta özellikler (`medium`/`high`), düzeltme turları, `KRİTİK` yedeği (`xhigh`) |
 | **runner (`wave-runner`)** | Haiku 5.5 alt ajan (`low`) | Claude | `agy` görevlerini çalıştırır, `diff --stat` ve build/test sonucunu özetler |
 | **haiku-scout** | Haiku 5.5 alt ajan (`low`) | Claude | Repo tarama, log/hata özeti, komut çalıştırma, mekanik düzenleme |

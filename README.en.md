@@ -32,8 +32,8 @@ This setup was created to use Claude Pro ($20) and Google Antigravity Pro subscr
 | Role / Code | Model | Pool | Responsibility |
 |---|---|---|---|
 | **Opus (Conductor)** | Opus 5.5 main session | Claude | Planning, architecture decisions, task files, accept/reject, `STATE.md`, commits (writes no code) |
-| **carbon-high/medium/low** | Gemini 4 Carbon (no `xhigh`) | Google "Gemini Models" (shared) | Strongest: first candidate for `CRITICAL` authoring (`carbon-high`), architectural second opinion (`carbon-medium`), `CRITICAL` cross-review |
-| **neon-xhigh/high/medium/low** | Gemini 4 Neon | Google "Gemini Models" (shared) | Wave planner (`neon-high`), hard backend, second candidate for `CRITICAL` (`neon-xhigh`), fallback for medium Hydrogen tasks |
+| **carbon-high/medium/low** | Gemini 4 Carbon (no `xhigh`) | Google "Gemini Models" (shared) | Strongest but used sparingly: architectural second opinion (`carbon-medium`), `CRITICAL` cross-review (`consult carbon-high`), authoring fallback only when Neon gets stuck |
+| **neon-xhigh/high/medium/low** | Gemini 4 Neon | Google "Gemini Models" (shared) | Wave planner (`neon-high`), hard backend, first candidate for `CRITICAL` authoring (`neon-xhigh`), fallback for medium Hydrogen tasks |
 | **hydrogen-xhigh/high/medium/low** | Gemini 4 Hydrogen | Google "Gemini Models" (shared, abundant) | Primary worker: CRUD, DTOs, validators, unit tests, Angular scaffolding, repo scans/maps (`low`/`medium`), medium features (`medium`/`high`), fix rounds, `CRITICAL` fallback (`xhigh`) |
 | **runner (`wave-runner`)** | Haiku 5.5 subagent (`low`) | Claude | Runs `agy` tasks, reports `diff --stat` and build/test summaries |
 | **haiku-scout** | Haiku 5.5 subagent (`low`) | Claude | Codebase scanning, log/error summaries, command execution, mechanical edits |

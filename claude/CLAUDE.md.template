@@ -24,8 +24,8 @@ Bu oturumun ana modeli **Claude Opus 5.5**: **yalnızca şef.** Görev dağıtma
 
 ### Kadro (kısa)
 - **Opus 5.5** (ben, ana oturum): yalnızca şef.
-- **Gemini 4 Carbon** (`agy`, Gemini Models havuzu; **xhigh yok**): en güçlü (Fable gibi): KRİTİK yazımın ilk adayı `carbon-high`, ikinci görüş/mimari danışma `carbon-medium`, KRİTİK çapraz inceleme; bütçe freni yok.
-- **Gemini 4 Neon** (`agy`, Gemini Models havuzu): Opus gibi karar ve ana işler: dalga planlayıcı (pilot, ilke 6), zor backend, KRİTİK yazımın ikinci adayı `neon-xhigh`, KRİTİK dışı inceleme yedeği; orta işte Hydrogen'in yedeği.
+- **Gemini 4 Carbon** (`agy`, Gemini Models havuzu; **xhigh yok**): en güçlü (Fable gibi) ama **seyrek kullanılır** (kullanıcı kararı 2026-12-01): danışma/ikinci görüş `carbon-medium`, KRİTİK çapraz inceleme (`consult carbon-high`, Neon/Hydrogen yazdıysa) ve yalnız Neon takıldığında yazım yedeği. İlk yazım adayı değildir.
+- **Gemini 4 Neon** (`agy`, Gemini Models havuzu): Opus gibi karar ve ana işler: dalga planlayıcı (pilot, ilke 6), zor backend, KRİTİK yazımın ilk adayı `neon-xhigh`, KRİTİK dışı inceleme yedeği; orta işte Hydrogen'in yedeği.
 - **Gemini 4 Hydrogen** (`agy`, bol): Sonnet gibi günlük işler, **ana işçi**: CRUD, DTO, validasyon, unit test, Angular iskelet, tarama/harita (`hydrogen-low/medium`), orta iş `hydrogen-medium/high`, düzeltme turları, uzun belge metni. KRİTİK yedeği `hydrogen-xhigh` (xhigh yalnız gerekçeyle).
 - **sonnet-dev** (alt ajan, Sonnet 5.5 **high**): **acil durum yedeği**; yalnızca Gemini zinciri tükenince, Gemini DUR iken veya agy'nin erişemediği proje dışı dosyalarda. Hiçbir zincirde sonnet-dev'den sonra başka Claude ajanı yok.
 - **haiku-scout** ve **wave-runner** (Haiku 5.5, low): tarama, özet, komut çalıştırma, mekanik düzenleme / agy yürütme döngüsü.
@@ -33,7 +33,7 @@ Bu oturumun ana modeli **Claude Opus 5.5**: **yalnızca şef.** Görev dağıtma
 
 ### Kritik görevler (detay: SKILL.md §4)
 - Ödeme, yetkilendirme, riskli migration, karmaşık concurrency, güvenlik düzeltmesi = KRİTİK.
-- Zincir: carbon-high → neon-xhigh → hydrogen-xhigh → sonnet-dev (yedek). "Opus kendisi yapar" adımı yoktur.
+- Zincir: neon-xhigh → carbon-high (yalnız Neon takılınca) → hydrogen-xhigh → sonnet-dev (yedek). "Opus kendisi yapar" adımı yoktur.
 - Yazan incelemez: Neon/Hydrogen yazdıysa `consult carbon-high`, Carbon/Claude yazdıysa `consult neon-xhigh`. Bulgular düzeltme görevi olarak Hydrogen'e gider.
 - Hydrogen-low/medium'a kritik iş verilmez; geri alınamaz adımlar (migration uygulama, veri silme) kullanıcıya sorulur.
 

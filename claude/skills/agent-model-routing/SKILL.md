@@ -39,7 +39,7 @@ Script'ler (`S=~/.claude/skills/agent-model-routing/scripts`, yol boşluk içere
 |---|---|---|---|
 | **Opus** | Opus 5.5 ana oturum | Claude | Yalnızca şef (§0) |
 | **neon-xhigh/high/medium/low** | Gemini 4 Neon (Opus gibi: karar ve ana işler) | Google "Gemini Models" havuzu (Hydrogen/Carbon ile ortak; `agy /usage`'da ayrı satırı yok). Ağır görevde tüketim ölçülmedi | **Dalga planlayıcı (§6a, kalıcı); zor backend, KRİTİK yazımın ikinci adayı, ikinci görüş; orta işte Hydrogen'in yedeği.** Hydrogen'den zeki ama halüsinasyonu daha yüksek (~%14 vs ~%9): çıktısı çapraz incelenir. Exit 4 olursa zincirde sonraki. neon-xhigh yalnızca KRİTİK yazım ve (gerekirse) dalga planı (§6a planı varsayılan neon-high) |
-| **carbon-high/medium/low** | Gemini 4 Carbon (**xhigh YOK**; en güçlü, Fable gibi; Google'ın Antigravity Orchestrator modeli) | Google "Gemini Models" havuzu (ortak; 2026-11-30 `agy /usage` çıktısında ayrı Carbon satırı yok, doğrulandı). **Bütçe freni yok** (kullanıcı kotayı bol kullanmak istiyor); yalnız ortak GEMINI_FREN uyarısı geçerli | **KRİTİK yazımın ilk adayı (carbon-high), ikinci görüş/mimari danışma (carbon-medium), KRİTİK çapraz inceleme, Neon'un da kaldığı işin son Gemini adayı.** `carbon-xhigh` istenirse betik exit 2 verir |
+| **carbon-high/medium/low** | Gemini 4 Carbon (**xhigh YOK**; en güçlü, Fable gibi; Google'ın Antigravity Orchestrator modeli) | Google "Gemini Models" havuzu (ortak; 2026-11-30 `agy /usage` çıktısında ayrı Carbon satırı yok, doğrulandı). **Bütçe freni yok** (kullanıcı kotayı bol kullanmak istiyor); yalnız ortak GEMINI_FREN uyarısı geçerli | **Seyrek kullanılır (kullanıcı kararı 2026-12-01): ikinci görüş/mimari danışma (carbon-medium), KRİTİK çapraz inceleme (consult carbon-high), yalnız Neon takıldığında yazım yedeği. İlk yazım adayı değildir.** `carbon-xhigh` istenirse betik exit 2 verir |
 | **hydrogen-xhigh/high/medium/low** | Gemini 4 Hydrogen (Sonnet gibi: günlük işler) | Google "Gemini Models" (Neon/Carbon ile ortak, bol) | **Ana işçi.** CRUD, DTO, validator, unit test, Angular iskelet, tarama/harita (low/medium), mekanik değişiklik, uzun belge · KRİTİK yedeği: xhigh · zor backend: yükseltmede (xhigh yalnız `XHIGH NEDENİ:` ile) · düzeltme turları |
 | **runner** | `wave-runner`: Haiku 5.5 alt ajan (low) | Claude (en ucuz) | agy görevlerini çalıştırır, diff --stat + build/test, görev başına ≤6 satır rapor (§5). Karar vermez |
 | **haiku-scout** | Haiku 5.5 alt ajan (low) | Claude (ucuz) | Tarama, log/hata özeti, Context7 özeti, playwright, mekanik düzenleme, komut çalıştırma |
@@ -81,7 +81,7 @@ Başlangıç tier'ı `~/.claude/orchestra/routing.tsv`'den (İŞ TÜRÜ × ZORLU
 | **Hızlı yol** (§3a: KRİTİK değil, BOYUT S, kolay, net; Gemini DUR değil) | runner + hydrogen-medium; inceleme dalga sonunda toplu; ilk ret → normal yol |
 | Mimari, karar, hedef | Opus (metni gerekiyorsa hydrogen-medium yazar) |
 | Görev bölme + görev dosyası taslağı (dalgada ≥3 görev veya ADIMLAR için repo bilgisi gerekiyorsa) | consult neon-high → consult carbon-medium → Opus kalıptan yazar (§6a) |
-| **KRİTİK** (§4) | carbon-high → neon-xhigh → hydrogen-xhigh → sonnet-dev (yedek) |
+| **KRİTİK** (§4) | neon-xhigh → carbon-high (yalnız Neon takılınca) → hydrogen-xhigh → sonnet-dev (yedek) |
 | Zor backend: concurrency, EF transaction, algoritma, derin bug, zor refactor | neon-high → carbon-medium → carbon-high → hydrogen-xhigh (yalnız `XHIGH NEDENİ:`) → sonnet-dev (yedek) |
 | Orta: çok dosyalı özellik (servis + controller + test) | hydrogen-high → neon-medium → neon-high → sonnet-dev (yedek) |
 | Basit: CRUD, DTO, validator, unit test, Angular form/servis iskeleti | hydrogen-medium → hydrogen-high → sonnet-dev (yedek) |
@@ -113,7 +113,7 @@ BOYUT S + ZORLUK kolay + KRİTİK hayır + İŞ TÜRÜ ∉ {ui, migration, kriti
 
 **Kritik:** ödeme, yetkilendirme/kimlik doğrulama, veri kaybı riski taşıyan migration veya toplu veri işlemi, karmaşık concurrency, güvenlik açığı düzeltmesi, geri alınması zor her şey. Görev dosyasının başına `KRİTİK: evet`.
 
-1. **Zincir:** carbon-high → neon-xhigh → hydrogen-xhigh → sonnet-dev (yedek). Claude KIT/DUR iken sonnet-dev atlanır; zincir tükenirse görev bölünür veya §7.
+1. **Zincir:** neon-xhigh → carbon-high (yalnız Neon takılınca; kullanıcı kararı 2026-12-01) → hydrogen-xhigh → sonnet-dev (yedek). Claude KIT/DUR iken sonnet-dev atlanır; zincir tükenirse görev bölünür veya §7.
 2. **Çapraz inceleme zorunlu, yazan incelemez:** Neon veya Hydrogen yazdıysa → `consult carbon-high`; Carbon veya Claude ajanı yazdıysa → `consult neon-xhigh`. Düzeltme turunun incelemesi: `consult hydrogen-medium` (yazan değilse) veya `consult neon-medium`.
 3. İnceleme görev dosyası `references/inceleme-kalibi.md` ile yazılır (diff `attach-diff` ile eklenir; parça ≤15 KB: aşan diff modül başına bölünür, 1.000 satırı aşan zaten bölünür; bilinçli istisna `AGY_DIFF_BUYUK=1`). KRİTİK kabulünü `--bulgu b/k/r` olmadan betik reddeder.
 4. Bulgular kullanıcıya kısa özetlenir, onaylananlar **düzeltme görevi** olarak Hydrogen'e gider (Opus düzeltmez).
