@@ -7,8 +7,7 @@
     "allow": [
       "Bash(~/.claude/skills/agent-model-routing/scripts/agy-run.sh:*)",
       "Bash(~/.claude/skills/agent-model-routing/scripts/quota-check.sh:*)",
-      "Bash(~/.claude/skills/agent-model-routing/scripts/pulse.sh:*)",
-      "Bash(~/.claude/skills/agent-model-routing/scripts/pulse-report.sh:*)"
+      "Bash(~/.claude/skills/agent-model-routing/scripts/pulse.sh:*)"
     ]
   },
   "hooks": {

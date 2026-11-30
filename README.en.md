@@ -1,6 +1,6 @@
 # claude-orkestra-kit
 
-A multi-model orchestration kit of rules, subagents, and Windows scripts coordinating Claude Code (Opus as lead/conductor) and Antigravity CLI `agy` (Gemini Hydrogen/Argon/Flash).
+A multi-model orchestration kit of rules, subagents, and Windows scripts coordinating Claude Code (Opus as lead/conductor) and Antigravity CLI `agy` (Gemini Carbon/Neon/Hydrogen).
 
 [🇹🇷 Türkçe](README.md) | 🇬🇧 English
 
@@ -32,13 +32,12 @@ This setup was created to use Claude Pro ($20) and Google Antigravity Pro subscr
 | Role / Code | Model | Pool | Responsibility |
 |---|---|---|---|
 | **Opus (Conductor)** | Opus 5.5 main session | Claude | Planning, architecture decisions, task files, accept/reject, `STATE.md`, commits (writes no code) |
-| **hydrogen-xhigh/high/medium/low** | Gemini 4 Hydrogen | Google Gemini | Primary worker: hard/critical backend (`xhigh`), medium features (`medium`/`high`), fix rounds |
-| **argon-high/medium** | Gemini 4 Argon | Google premium | Consultation, architectural second opinion, cross-review of Hydrogen diffs |
-| **flash-high/medium/low** | Gemini 3.8 Flash | Google Flash | Legwork: CRUD, DTOs, validators, unit tests, repo scans, maps, mechanical edits |
+| **carbon-high/medium/low** | Gemini 4 Carbon (no `xhigh`) | Google "Gemini Models" (shared) | Strongest: first candidate for `CRITICAL` authoring (`carbon-high`), architectural second opinion (`carbon-medium`), `CRITICAL` cross-review |
+| **neon-xhigh/high/medium/low** | Gemini 4 Neon | Google "Gemini Models" (shared) | Wave planner (`neon-high`), hard backend, second candidate for `CRITICAL` (`neon-xhigh`), fallback for medium Hydrogen tasks |
+| **hydrogen-xhigh/high/medium/low** | Gemini 4 Hydrogen | Google "Gemini Models" (shared, abundant) | Primary worker: CRUD, DTOs, validators, unit tests, Angular scaffolding, repo scans/maps (`low`/`medium`), medium features (`medium`/`high`), fix rounds, `CRITICAL` fallback (`xhigh`) |
 | **runner (`wave-runner`)** | Haiku 5.5 subagent (`low`) | Claude | Runs `agy` tasks, reports `diff --stat` and build/test summaries |
 | **haiku-scout** | Haiku 5.5 subagent (`low`) | Claude | Codebase scanning, log/error summaries, command execution, mechanical edits |
-| **sonnet-dev / sonnet-dev-medium** | Sonnet 5.5 subagent (`high`/`medium`) | Claude | Claude-side implementer: sensitive patches, fixing `agy` output, fallback when `agy` quota runs out |
-| **opus-dev** | Opus 5.5 subagent (`high`) | Claude | Short in-and-out only for the core of `CRITICAL` tasks when others fail |
+| **sonnet-dev** | Sonnet 5.5 subagent (`high`) | Claude | Emergency fallback: only when the Gemini chain is exhausted, Gemini pool is `DUR`, or files are outside `agy` project access |
 
 ## 📋 Requirements
 
@@ -60,7 +59,7 @@ Preview changes with `-DryRun` first, then run the installer:
 Additional options:
 
 ```powershell
-# Install only selected components (valid values: skills, agents, claudemd, settings, gemini)
+# Install only selected components (valid values: skills, agents, claudemd, orchestra, settings, gemini)
 .\install.ps1 -Only skills,agents
 
 # Overwrite an existing statusLine entry in settings.json (only replaces statusLine)
@@ -79,10 +78,11 @@ bash ~/.claude/skills/agent-model-routing/scripts/sync-gemini-skills.sh --copy
 ## 📦 What Gets Installed / Modified
 
 - `skills`: Copies kit skills into `~/.claude/skills/` (`agent-model-routing`, `orkestra-baslat`, `seviyelendirme`, `dotnet-sablonlar`).
-- `agents`: Copies subagent definitions into `~/.claude/agents/` (`haiku-scout`, `sonnet-dev`, `sonnet-dev-medium`, `opus-dev`, `wave-runner`).
+- `agents`: Copies subagent definitions into `~/.claude/agents/` (`haiku-scout`, `sonnet-dev`, `wave-runner`).
 - `claudemd`: Inserts or updates the `<!-- orkestra-kit:start --> ... <!-- orkestra-kit:end -->` block in `~/.claude/CLAUDE.md` without touching your existing rules.
+- `orchestra`: Copies `~/.claude/orchestra/routing.tsv` only if it does not already exist at the destination.
 - `gemini`: Inserts or updates the same marked block in `~/.gemini/GEMINI.md`.
-- `settings`: Merges `permissions.allow` entries into `~/.claude/settings.json` without duplicates; adds `statusLine` if missing (existing `statusLine` is only replaced with `-Force`).
+- `settings`: Merges `permissions.allow` entries into `~/.claude/settings.json` without duplicates; adds `statusLine` if missing (existing `statusLine` is only replaced with `-Force`); merges the Stop hook (`check.sh` verification gate) while preserving existing hooks.
 - **Backups:** Existing files modified during installation are backed up to `~/.claude/backups/orkestra-kit-<timestamp>/`.
 
 ## ↩️ Rollback
@@ -102,10 +102,11 @@ Preview the rollback with `-DryRun` first, then run `-Restore` with the backup f
 - Start a project session with `/orkestra-baslat` in Claude Code to generate `.claude/orchestra/PROJECT.md`, `STATE.md`, and the project `CLAUDE.md` orchestra section.
 - If the project `CLAUDE.md` has no `Seviye:` line, `seviyelendirme` determines the project tier (`S1`–`S5`) and risk tags.
 - At the end of each wave, `.claude/orchestra/STATE.md` is updated; open a fresh session and type `devam` to resume.
+- **Verification gate, fast path, and pulse:** If `.claude/orchestra/verify.sh` exists in the project, the Stop hook (`check.sh`) blocks stopping once when uncommitted changes leave the build/tests red. Small, clear tasks (`BOYUT S`, easy, non-`CRITICAL`) use the fast path (`runner` + `hydrogen-medium`) with batch review at wave end. `pulse.sh` / `pulse-report.sh` record and report invocation and accept/reject metrics, while `ROTA DERSLERİ` in `STATE.md` tracks which task patterns stalled at which tier.
 
 ## 🔵 Claude-Only Mode
 
-If `agy` is not installed, `install.ps1` prints a warning and completes normally. At runtime the workflow falls back to **Claude-only mode**, routing implementation and scanning to `sonnet-dev`, `sonnet-dev-medium`, and `haiku-scout`.
+If `agy` is not installed, `install.ps1` prints a warning and completes normally. At runtime the workflow falls back to **Claude-only mode**, routing implementation and scanning to `sonnet-dev` and `haiku-scout`.
 
 ## 🧩 Recommended Extensions
 

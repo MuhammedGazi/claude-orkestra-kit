@@ -1,6 +1,6 @@
 # claude-orkestra-kit
 
-Claude Code (Opus şef) ve Antigravity CLI `agy` (Gemini Hydrogen/Argon/Flash) arasında iş bölümü yapan, çok modelli orkestra kuralları, alt ajan tanımları ve Windows kurulum/yürütme betikleri kitidir.
+Claude Code (Opus şef) ve Antigravity CLI `agy` (Gemini Carbon/Neon/Hydrogen) arasında iş bölümü yapan, çok modelli orkestra kuralları, alt ajan tanımları ve Windows kurulum/yürütme betikleri kitidir.
 
 🇹🇷 Türkçe | [🇬🇧 English](README.en.md)
 
@@ -30,13 +30,12 @@ Bu düzen, Claude Pro ($20) ve Google Antigravity Pro aboneliklerini birlikte en
 | Rol / Kod | Model | Havuz | Görev |
 |---|---|---|---|
 | **Opus (Şef)** | Opus 5.5 ana oturum | Claude | Plan, mimari karar, görev dosyası, kabul/ret, `STATE.md`, commit (kod yazmaz) |
-| **hydrogen-xhigh/high/medium/low** | Gemini 4 Hydrogen | Google Gemini | Ana işçi: zor/kritik backend (`xhigh`), orta özellikler (`medium`/`high`), düzeltme turları |
-| **argon-high/medium** | Gemini 4 Argon | Google premium | Danışma, mimari ikinci görüş, Hydrogen diff çapraz incelemesi |
-| **flash-high/medium/low** | Gemini 3.8 Flash | Google Flash | Ayak işi: CRUD, DTO, validator, unit test, tarama, harita, mekanik değişiklik |
+| **carbon-high/medium/low** | Gemini 4 Carbon (`xhigh` yok) | Google "Gemini Models" (ortak) | En güçlü: `KRİTİK` yazımın ilk adayı (`carbon-high`), ikinci görüş/mimari danışma (`carbon-medium`), `KRİTİK` çapraz inceleme |
+| **neon-xhigh/high/medium/low** | Gemini 4 Neon | Google "Gemini Models" (ortak) | Dalga planlayıcı (`neon-high`), zor backend, `KRİTİK` ikinci aday (`neon-xhigh`), orta işte Hydrogen'in yedeği |
+| **hydrogen-xhigh/high/medium/low** | Gemini 4 Hydrogen | Google "Gemini Models" (ortak, bol) | Ana işçi: CRUD, DTO, validator, unit test, Angular iskelet, tarama/harita (`low`/`medium`), orta özellikler (`medium`/`high`), düzeltme turları, `KRİTİK` yedeği (`xhigh`) |
 | **runner (`wave-runner`)** | Haiku 5.5 alt ajan (`low`) | Claude | `agy` görevlerini çalıştırır, `diff --stat` ve build/test sonucunu özetler |
 | **haiku-scout** | Haiku 5.5 alt ajan (`low`) | Claude | Repo tarama, log/hata özeti, komut çalıştırma, mekanik düzenleme |
-| **sonnet-dev / sonnet-dev-medium** | Sonnet 5.5 alt ajan (`high`/`medium`) | Claude | Claude tarafı uygulayıcı: hassas yama, `agy` düzeltme, `agy` kotası bitince devralma |
-| **opus-dev** | Opus 5.5 alt ajan (`high`) | Claude | Yalnızca `KRİTİK` işin çekirdeği için kısa gir-çık (diğerleri yapamadıysa) |
+| **sonnet-dev** | Sonnet 5.5 alt ajan (`high`) | Claude | Acil durum yedeği: yalnızca Gemini zinciri tükenince, Gemini havuzu `DUR` iken veya `agy`'nin erişemediği proje dışı dosyalarda |
 
 ## 📋 Gereksinimler
 
@@ -58,7 +57,7 @@ Bu düzen, Claude Pro ($20) ve Google Antigravity Pro aboneliklerini birlikte en
 Diğer seçenekler:
 
 ```powershell
-# Yalnızca seçili bileşenleri kur (geçerli değerler: skills, agents, claudemd, settings, gemini)
+# Yalnızca seçili bileşenleri kur (geçerli değerler: skills, agents, claudemd, orchestra, settings, gemini)
 .\install.ps1 -Only skills,agents
 
 # Mevcut settings.json içindeki yalnızca statusLine ayarını değiştir
@@ -77,10 +76,11 @@ bash ~/.claude/skills/agent-model-routing/scripts/sync-gemini-skills.sh --copy
 ## 📦 Ne Kurulur / Neye Dokunur?
 
 - `skills`: `~/.claude/skills/` altına kit skill'lerini kopyalar (`agent-model-routing`, `orkestra-baslat`, `seviyelendirme`, `dotnet-sablonlar`).
-- `agents`: `~/.claude/agents/` altına alt ajan tanımlarını kopyalar (`haiku-scout`, `sonnet-dev`, `sonnet-dev-medium`, `opus-dev`, `wave-runner`).
+- `agents`: `~/.claude/agents/` altına alt ajan tanımlarını kopyalar (`haiku-scout`, `sonnet-dev`, `wave-runner`).
 - `claudemd`: `~/.claude/CLAUDE.md` içine `<!-- orkestra-kit:start --> ... <!-- orkestra-kit:end -->` işaretli bölümü ekler veya günceller; dosya dışındaki satırlarınıza dokunmaz.
+- `orchestra`: `~/.claude/orchestra/routing.tsv` yalnızca hedefte yoksa kopyalanır.
 - `gemini`: `~/.gemini/GEMINI.md` içine aynı işaretli bölümü ekler veya günceller.
-- `settings`: `~/.claude/settings.json` içine `permissions.allow` kurallarını yinelemesiz birleştirir; `statusLine` yoksa ekler (varsa yalnızca `-Force` ile değiştirir).
+- `settings`: `~/.claude/settings.json` içine `permissions.allow` kurallarını yinelemesiz birleştirir; `statusLine` yoksa ekler (varsa yalnızca `-Force` ile değiştirir); Stop hook (`check.sh` doğrulama kapısı) birleştirilir, mevcut hook'lar korunur.
 - **Yedekleme:** Değiştirilen mevcut dosyalar kurulum öncesi `~/.claude/backups/orkestra-kit-<zaman>/` altına yedeklenir.
 
 ## ↩️ Geri Alma
@@ -100,10 +100,11 @@ bash ~/.claude/skills/agent-model-routing/scripts/sync-gemini-skills.sh --copy
 - Bir projeye başlarken Claude Code oturumunda `/orkestra-baslat` yazın; proje haritası (`.claude/orchestra/PROJECT.md`), `STATE.md` ve `CLAUDE.md` orkestra bölümü hazırlanır.
 - Projede `Seviye:` satırı yoksa `seviyelendirme` skill'i projenin ölçeğini (`S1`–`S5`) ve risk etiketlerini belirler.
 - Her dalga sonunda `.claude/orchestra/STATE.md` güncellenir; yeni oturum açıp `devam` yazarak kaldığınız yerden sürdürebilirsiniz.
+- **Doğrulama kapısı, hızlı yol ve nabız:** Projede `.claude/orchestra/verify.sh` varsa, commitlenmemiş değişiklikte build/test kırmızıyken Stop hook (`check.sh`) durmayı bir kez engeller. Küçük ve net işlerde hızlı yol (`runner` + `hydrogen-medium`) çalışır ve inceleme dalga sonunda toplu yapılır. `pulse.sh` / `pulse-report.sh` çağrı ve kabul/ret verilerini raporlar; `STATE.md` içindeki `ROTA DERSLERİ` bölümü hangi görev deseninin hangi tier'da kaldığını kaydeder.
 
 ## 🔵 Yalnızca Claude Modu
 
-Sistemde `agy` kurulu değilse `install.ps1` uyarı verir ve kurulum yine tamamlanır. Çalışma sırasında orkestra otomatik olarak **Yalnızca Claude modu**na geçer; işler `sonnet-dev`, `sonnet-dev-medium` ve `haiku-scout` alt ajanlarıyla yürütülür.
+Sistemde `agy` kurulu değilse `install.ps1` uyarı verir ve kurulum yine tamamlanır. Çalışma sırasında orkestra otomatik olarak **Yalnızca Claude modu**na geçer; işler `sonnet-dev` ve `haiku-scout` alt ajanlarıyla yürütülür.
 
 ## 🧩 Önerilen Eklentiler
 
