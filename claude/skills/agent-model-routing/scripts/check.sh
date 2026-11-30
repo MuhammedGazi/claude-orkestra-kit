@@ -67,6 +67,16 @@ function escapeControl(s) {
   return out;
 }
 
+if (mode === "stale") {
+  try {
+    if (!rootWin) process.exit(1);
+    const st = fs.lstatSync(rootWin);
+    process.exit(st.isDirectory() && (Date.now() - st.mtimeMs) > 60000 ? 0 : 1);
+  } catch (e) {
+    process.exit(1);
+  }
+}
+
 if (mode === "approve") {
   let realRoot, buf;
   try {
@@ -119,7 +129,6 @@ if (mode === "approve") {
     process.stderr.write("HATA: geçici onay dosyası yazılamadı.\n");
     process.exit(1);
   }
-  process.stdout.write("Onaylandı: " + realRoot + " (" + hash.slice(0, 12) + ")\n");
   process.exit(0);
 }
 
@@ -162,10 +171,7 @@ if (mode === "check") {
   for (const raw of content.split(/\r?\n/)) {
     if (!raw) continue;
     const cols = parseValidLine(raw);
-    if (!cols) {
-      matched = false;
-      break;
-    }
+    if (!cols) continue;
     if (cols[0] === realRoot) {
       if (seenHash !== null && seenHash !== cols[1]) {
         matched = false;
@@ -230,15 +236,21 @@ if [ "${1:-}" = "--onayla" ]; then
   trap 'cleanup_onay; exit 1' INT TERM HUP
 
   tries=0
-  while ! mkdir -- "$lock_dir" 2>/dev/null; do
+  while ! { mkdir -- "$lock_dir" 2>/dev/null && lock_acquired=1; }; do
     tries=$((tries + 1))
     if [ "$tries" -ge 25 ]; then
+      lock_win="$(winpath_file "$lock_dir" 2>/dev/null)" || lock_win=""
+      if [ -n "$lock_win" ] && run_onay_node stale "$lock_win" 2>/dev/null && rmdir -- "$lock_dir" 2>/dev/null; then
+        echo "UYARI: bayat kilit kaldırıldı" >&2
+        if mkdir -- "$lock_dir" 2>/dev/null && lock_acquired=1; then
+          break
+        fi
+      fi
       echo "HATA: onay kilidi alınamadı: $lock_dir" >&2
       exit 1
     fi
     sleep 0.2
   done
-  lock_acquired=1
 
   tmp_onay="$(mktemp "$onay_dir/verify-onay.XXXXXXXXXX" 2>/dev/null)" || {
     echo "HATA: geçici onay dosyası oluşturulamadı: $onay_dir" >&2
@@ -251,11 +263,20 @@ if [ "${1:-}" = "--onayla" ]; then
   if ! run_onay_node approve "$root_win" "$verify_win" "$onay_win" "$tmp_onay_win"; then
     exit 1
   fi
+  last_line=""
+  while IFS= read -r _line || [ -n "$_line" ]; do
+    [ -n "$_line" ] && last_line="$_line"
+  done < "$tmp_onay"
+  tab=$'\t'
+  onay_root="${last_line%%${tab}*}"
+  _rest="${last_line#*${tab}}"
+  onay_hash="${_rest%%${tab}*}"
   if ! mv -f -- "$tmp_onay" "${onay_file//\\//}" 2>/dev/null; then
     echo "HATA: onay dosyası güncellenemedi: $onay_file" >&2
     exit 1
   fi
   tmp_onay=""
+  printf 'Onaylandı: %s (%s)\n' "$onay_root" "${onay_hash:0:12}"
   cleanup_onay
   exit 0
 fi
