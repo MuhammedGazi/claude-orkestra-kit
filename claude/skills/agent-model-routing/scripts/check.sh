@@ -4,10 +4,11 @@
 # verify.sh yoksa, ağaç temizse ya da stop_hook_active=true ise hiçbir şey yapmaz.
 # Onay kaydı: check.sh --onayla [proje-kökü]
 
-onay_file="${ORCH_ONAY_FILE:-$HOME/.claude/orchestra/verify-onay.tsv}"
+onay_file="$HOME/.claude/orchestra/verify-onay.tsv"
 
 winpath_dir() {
   local p="${1//\\//}"
+  [ -n "$p" ] || return 1
   CDPATH= cd -- "$p" 2>/dev/null && { pwd -W 2>/dev/null || pwd; }
 }
 
@@ -18,7 +19,7 @@ winpath_file() {
   printf '%s/%s\n' "${d%/}" "$(basename -- "$p")"
 }
 
-# Ortak yardımcı (node): kanonik proje yolu (fs.realpathSync, win32 küçük harf, "/" ayraç)
+# Ortak yardımcı (node): kanonik proje yolu (fs.realpathSync.native, win32 küçük harf, "/" ayraç)
 # ve verify.sh SHA-256 özeti; python/jq/sha256sum/realpath kullanmaz.
 run_onay_node() {
   node -e '
@@ -27,7 +28,7 @@ const crypto = require("crypto");
 const [mode, rootWin, fileWin, onayWin, tmpOnayWin] = process.argv.slice(1);
 
 function canonRoot(p) {
-  let r = fs.realpathSync(p).replace(/\\/g, "/");
+  let r = fs.realpathSync.native(p).replace(/\\/g, "/");
   if (process.platform === "win32") r = r.toLowerCase();
   if (r.length > 1 && !/^[a-z]:\/$/i.test(r)) r = r.replace(/\/+$/, "");
   return r;
@@ -43,6 +44,27 @@ function parseValidLine(line) {
   if (cols.length !== 3) return null;
   if (!cols[0] || !/^[0-9a-f]{64}$/.test(cols[1]) || !/^\d{4}-\d{2}-\d{2}T/.test(cols[2]) || Number.isNaN(Date.parse(cols[2]))) return null;
   return cols;
+}
+
+function escapeControl(s) {
+  let out = "";
+  for (const ch of s) {
+    const cp = ch.codePointAt(0);
+    if (cp === 0x09) {
+      out += ch;
+    } else if (cp < 0x20) {
+      out += "^" + String.fromCharCode(cp + 64);
+    } else if (cp === 0x7f) {
+      out += "^?";
+    } else if (cp >= 0x80 && cp <= 0x9f) {
+      out += "M-^" + String.fromCharCode(cp - 64);
+    } else if ((cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069) || cp === 0x200e || cp === 0x200f || cp === 0x061c) {
+      out += "\\u{" + cp.toString(16) + "}";
+    } else {
+      out += ch;
+    }
+  }
+  return out;
 }
 
 if (mode === "approve") {
@@ -69,26 +91,35 @@ if (mode === "approve") {
     }
   }
   const kept = [];
+  let invalidCount = 0;
   for (const raw of existing.split(/\r?\n/)) {
     if (!raw) continue;
     const cols = parseValidLine(raw);
-    if (cols && cols[0] !== realRoot) kept.push(raw);
+    if (!cols) {
+      invalidCount++;
+      kept.push(raw);
+    } else if (cols[0] !== realRoot) {
+      kept.push(raw);
+    }
   }
   kept.push(realRoot + "\t" + hash + "\t" + new Date().toISOString());
+
+  const rawLines = buf.toString("utf8").split("\n");
+  if (rawLines.length > 0 && rawLines[rawLines.length - 1] === "") rawLines.pop();
+  const escapedLines = rawLines.map(escapeControl);
+  const previewBody = escapedLines.length > 0 ? escapedLines.join("\n") + "\n" : "";
+  process.stdout.write("verify.sh içeriği (" + rawLines.length + " satır):\n" + previewBody);
+
+  if (invalidCount > 0) {
+    process.stderr.write("UYARI: onay dosyasında " + invalidCount + " geçersiz satır korundu\n");
+  }
   try {
     fs.writeFileSync(tmpOnayWin, kept.join("\n") + "\n", "utf8");
   } catch (e) {
     process.stderr.write("HATA: geçici onay dosyası yazılamadı.\n");
     process.exit(1);
   }
-  const lines = buf.toString("utf8").replace(/\r\n/g, "\n").split("\n");
-  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
-  const preview = lines.slice(0, 20).join("\n");
-  process.stdout.write(
-    "Onaylandı: " + realRoot + " (" + hash.slice(0, 12) + ")\n" +
-    "verify.sh içeriği:\n" +
-    (preview ? preview + "\n" : "")
-  );
+  process.stdout.write("Onaylandı: " + realRoot + " (" + hash.slice(0, 12) + ")\n");
   process.exit(0);
 }
 
@@ -156,6 +187,10 @@ if [ "${1:-}" = "--onayla" ]; then
     echo "HATA: fazla argüman (yolda boşluk varsa tırnak içine alın). Kullanım: check.sh --onayla [proje-kökü]" >&2
     exit 1
   fi
+  if [ -z "${HOME:-}" ]; then
+    echo "HATA: HOME tanımlı değil." >&2
+    exit 1
+  fi
   target_root="${2:-$PWD}"
   [ -n "$target_root" ] || target_root="$PWD"
   verify="$target_root/.claude/orchestra/verify.sh"
@@ -167,7 +202,7 @@ if [ "${1:-}" = "--onayla" ]; then
     echo "HATA: proje kökü çözülemedi: $target_root" >&2
     exit 1
   }
-  verify_win="$root_win/.claude/orchestra/verify.sh"
+  verify_win="${root_win%/}/.claude/orchestra/verify.sh"
   onay_dir="$(dirname -- "${onay_file//\\//}")"
   mkdir -p -- "$onay_dir" 2>/dev/null || {
     echo "HATA: onay klasörü oluşturulamadı: $onay_dir" >&2
@@ -177,22 +212,65 @@ if [ "${1:-}" = "--onayla" ]; then
     echo "HATA: onay dosyası yolu çözülemedi: $onay_file" >&2
     exit 1
   }
-  tmp_onay="${onay_file//\\//}.tmp.$$"
-  tmp_onay_win="$onay_win.tmp.$$"
-  approve_out="$(run_onay_node approve "$root_win" "$verify_win" "$onay_win" "$tmp_onay_win")" || {
-    rm -f -- "$tmp_onay" 2>/dev/null
+
+  tmp_onay=""
+  lock_dir="$onay_dir/.kilit"
+  lock_acquired=0
+  cleanup_onay() {
+    if [ -n "${tmp_onay:-}" ]; then
+      rm -f -- "$tmp_onay" 2>/dev/null || :
+      tmp_onay=""
+    fi
+    if [ "${lock_acquired:-0}" = "1" ]; then
+      rmdir -- "$lock_dir" 2>/dev/null || :
+      lock_acquired=0
+    fi
+  }
+  trap 'cleanup_onay' EXIT
+  trap 'cleanup_onay; exit 1' INT TERM HUP
+
+  tries=0
+  while ! mkdir -- "$lock_dir" 2>/dev/null; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 25 ]; then
+      echo "HATA: onay kilidi alınamadı: $lock_dir" >&2
+      exit 1
+    fi
+    sleep 0.2
+  done
+  lock_acquired=1
+
+  tmp_onay="$(mktemp "$onay_dir/verify-onay.XXXXXXXXXX" 2>/dev/null)" || {
+    echo "HATA: geçici onay dosyası oluşturulamadı: $onay_dir" >&2
     exit 1
   }
-  if ! mv -f -- "$tmp_onay" "$onay_file" 2>/dev/null; then
-    rm -f -- "$tmp_onay" 2>/dev/null
+  tmp_onay_win="$(winpath_file "$tmp_onay")" || {
+    echo "HATA: geçici onay dosyası yolu çözülemedi: $tmp_onay" >&2
+    exit 1
+  }
+  if ! run_onay_node approve "$root_win" "$verify_win" "$onay_win" "$tmp_onay_win"; then
+    exit 1
+  fi
+  if ! mv -f -- "$tmp_onay" "${onay_file//\\//}" 2>/dev/null; then
     echo "HATA: onay dosyası güncellenemedi: $onay_file" >&2
     exit 1
   fi
-  printf '%s\n' "$approve_out"
+  tmp_onay=""
+  cleanup_onay
   exit 0
 fi
 
 # --- HOOK MODU ---
+tmp_verify=""
+cleanup_hook() {
+  if [ -n "${tmp_verify:-}" ]; then
+    rm -f -- "$tmp_verify" 2>/dev/null || :
+    tmp_verify=""
+  fi
+}
+trap 'cleanup_hook' EXIT
+trap 'cleanup_hook; exit 0' INT TERM HUP
+
 input=$(cat)
 active=$(printf '%s' "$input" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(String(JSON.parse(s).stop_hook_active===true))}catch(e){process.stdout.write("false")}})')
 [ "$active" = "true" ] && exit 0
@@ -201,28 +279,28 @@ root="${CLAUDE_PROJECT_DIR:-$PWD}"
 verify="$root/.claude/orchestra/verify.sh"
 [ -f "$verify" ] || exit 0
 onay_win=""
-[ -e "${onay_file//\\//}" ] && onay_win="$(winpath_file "$onay_file" 2>/dev/null)"
+[ -n "${HOME:-}" ] && [ -e "${onay_file//\\//}" ] && onay_win="$(winpath_file "$onay_file" 2>/dev/null)"
 CDPATH= cd -- "$root" >/dev/null 2>&1 || exit 0
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
 [ -z "$(git status --porcelain)" ] && exit 0   # temiz ağaç: test koşma
 
 root_win="$(pwd -W 2>/dev/null || pwd)"
 skip_warn() {
-  local p="$1"
+  local p="$1" q_p=""
   [ -n "$p" ] || p="${root_win//\\//}"
-  printf 'Orkestra doğrulama kapısı atlandı: verify.sh onaylı değil veya değişmiş (%s). İçeriği kontrol edip onaylamak için: bash ~/.claude/skills/agent-model-routing/scripts/check.sh --onayla %s\n' "$p" "$p" >&2
+  printf -v q_p '%q' "$p"
+  printf 'Orkestra doğrulama kapısı atlandı: verify.sh onaylı değil veya değişmiş (%s). İçeriği kontrol edip onaylamak için: bash ~/.claude/skills/agent-model-routing/scripts/check.sh --onayla %s\n' "$p" "$q_p" >&2
   exit 0
 }
 
-tmp_dir="${TMPDIR:-/tmp}"
-tmp_dir="${tmp_dir%/}"
-[ -n "$tmp_dir" ] || tmp_dir="/tmp"
-tmp_verify=""
-trap '[ -z "$tmp_verify" ] || rm -f -- "$tmp_verify" 2>/dev/null; :' EXIT
-
 tmp_verify_win=""
-tmp_verify="$(mktemp "$tmp_dir/orch-verify.XXXXXXXXXX" 2>/dev/null)" || tmp_verify=""
-[ -n "$tmp_verify" ] || tmp_verify="$(mktemp 2>/dev/null)" || tmp_verify=""
+if [ -n "${HOME:-}" ]; then
+  tmp_dir="${HOME//\\//}/.claude/orchestra/tmp"
+  if mkdir -p -- "$tmp_dir" 2>/dev/null; then
+    chmod 700 -- "$tmp_dir" 2>/dev/null || :
+    tmp_verify="$(mktemp "$tmp_dir/orch-verify.XXXXXXXXXX" 2>/dev/null)" || tmp_verify=""
+  fi
+fi
 if [ -n "$tmp_verify" ] && cp -- ".claude/orchestra/verify.sh" "$tmp_verify" 2>/dev/null; then
   tmp_verify_win="$(winpath_file "$tmp_verify" 2>/dev/null)" || tmp_verify_win=""
 fi
@@ -234,15 +312,13 @@ canon_root=""
 case "$check_res" in *$'\t'*) canon_root="${check_res#*$'\t'}" ;; esac
 
 if [ "$check_status" != "OK" ]; then
-  rm -f -- "$tmp_verify" 2>/dev/null
-  tmp_verify=""
+  cleanup_hook
   skip_warn "$canon_root"
 fi
 
 out=$(bash "$tmp_verify" 2>&1)
 rc=$?
-rm -f -- "$tmp_verify" 2>/dev/null
-tmp_verify=""
+cleanup_hook
 
 if [ "$rc" -ne 0 ]; then
   printf '%s' "$out" | tail -n 30 | node -e '
