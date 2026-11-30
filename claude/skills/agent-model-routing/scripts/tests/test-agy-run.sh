@@ -77,7 +77,7 @@ echo "== agy-run.sh testleri ($T)"
 
 # (a) run exit 0 → .rc=0 ve AGY_SONUC exit=0 (son satır); eski yollar kopya olarak durur; exit≠0 de .rc yazar; çıkış sonrası kilit serbest
 mk a.md "$BASE"; fake 0 "gorev tamam"
-ar run flash-low "$TASKS/a.md"
+ar run hydrogen-low "$TASKS/a.md"
 check "a1 run exit 0" eq "$RC" 0
 check "a2 son satır AGY_SONUC exit=0" has "$LAST" "AGY_SONUC exit=0 sinif=- sure="
 check "a3 .rc dosyası 0" eq "$(cat "$(latest_rc a)" 2>/dev/null | tr -d '[:space:]')" 0
@@ -85,28 +85,28 @@ check "a4 .running silinmiş" eq "$(ls "$STATE/runs/a"/*.running 2>/dev/null | w
 check "a5 eski yol a.md.out.txt duruyor" test -s "$TASKS/a.md.out.txt"
 check "a6 arşiv out.txt AGY_SONUC'ta" test -s "${LAST##*out=}"
 mk a2.md "$BASE"; fake 1 "kısmi"
-ar run flash-low "$TASKS/a2.md"
+ar run hydrogen-low "$TASKS/a2.md"
 check "a7 run rc=1 → süreç exit kodu 1" eq "$RC" 1
 check "a7b AGY_SONUC exit=1" has "$LAST" "AGY_SONUC exit=1 "
 check "a7c exit 1 sonrası kilit serbest" nolock
 check "a8 .rc dosyası 1" eq "$(cat "$(latest_rc a2)" 2>/dev/null | tr -d '[:space:]')" 1
 fake 1 "x"; export FAKE_ERR="RESOURCE_EXHAUSTED quota"
-mk a3.md "$BASE"; ar run flash-low "$TASKS/a3.md"
+mk a3.md "$BASE"; ar run hydrogen-low "$TASKS/a3.md"
 check "a9 kota → süreç exit kodu 4" eq "$RC" 4
 check "a9b kota → AGY_SONUC exit=4" has "$LAST" "AGY_SONUC exit=4 "
 check "a9c kota → .rc dosyası 4" eq "$(cat "$(latest_rc a3)" 2>/dev/null | tr -d '[:space:]')" 4
 check "a9d exit 4 sonrası kilit serbest" nolock
 fake 0; export FAKE_EMPTY=1
-mk a4.md "$BASE"; ar run flash-low "$TASKS/a4.md"
+mk a4.md "$BASE"; ar run hydrogen-low "$TASKS/a4.md"
 check "a10 boş çıktı → exit 3, sinif=EMPTY_NO_DIFF" has "$LAST" "AGY_SONUC exit=3 sinif=EMPTY_NO_DIFF"
 check "a11 AGY_SONUC exit süreç çıkış koduyla aynı" eq "$RC" 3
 check "a12 exit 3 sonrası kilit serbest" nolock
 
 # (b) iki ardışık consult ayrı arşiv dosyası; ilki ezilmez
 mk b.md "$BASE"
-fake 0 "birinci yanit"; ar consult "$TASKS/b.md" flash-low
+fake 0 "birinci yanit"; ar consult "$TASKS/b.md" hydrogen-low
 check "b1 ilk consult exit 0" eq "$RC" 0
-fake 0 "ikinci yanit"; ar consult "$TASKS/b.md" flash-low
+fake 0 "ikinci yanit"; ar consult "$TASKS/b.md" hydrogen-low
 check "b2 ikinci consult exit 0" eq "$RC" 0
 check "b3 iki ayrı out.txt arşivi" eq "$(ls "$STATE/runs/b"/*.out.txt 2>/dev/null | wc -l | tr -d '[:space:]')" 2
 check "b4 ilk arşiv ezilmedi: 'birinci' tam 1, 'ikinci' tam 1 dosyada" eq "$(grep -l birinci "$STATE/runs/b"/*.out.txt | wc -l | tr -d '[:space:]')$(grep -l ikinci "$STATE/runs/b"/*.out.txt | wc -l | tr -d '[:space:]')" 11
@@ -117,7 +117,7 @@ check "b5 iki ayrı .rc" eq "$(ls "$STATE/runs/b"/*.rc 2>/dev/null | wc -l | tr 
 mk c.md "$BASE"; fake 0 "ok"
 sleep 300 & LIVE=$!; BGPIDS+=("$LIVE")
 mkdir -p "$STATE/agy.lock"; echo "$LIVE consult $(date +%s)" > "$STATE/agy.lock/info"
-ar consult "$TASKS/c.md" flash-low
+ar consult "$TASKS/c.md" hydrogen-low
 check "c1 canlı pid kilidi → exit 2" eq "$RC" 2
 check "c2 mesaj: başka agy çağrısı sürüyor" has "$ERR" "başka agy çağrısı sürüyor: consult ($LIVE)"
 check "c3 kilit bozulmadı" test -d "$STATE/agy.lock"
@@ -125,50 +125,50 @@ check "c4 reddedilen çağrıda da AGY_SONUC son satır" has "$LAST" "AGY_SONUC 
 kill "$LIVE" 2>/dev/null
 sleep 1 & DP=$!; wait "$DP" 2>/dev/null   # kesin ölü pid
 echo "$DP consult $(date +%s)" > "$STATE/agy.lock/info"
-ar consult "$TASKS/c.md" flash-low
+ar consult "$TASKS/c.md" hydrogen-low
 check "c5 ölü pid'li TAZE kilit yaşa bakılmadan temizlenir (exit 0)" eq "$RC" 0
 check "c5b temizleme notu stderr'de" has "$ERR" "kilit temizlendi"
 check "c5c çağrı sonunda kilit serbest" nolock
 mkdir -p "$STATE/agy.lock"; : > "$STATE/agy.lock/info"
-ar consult "$TASKS/c.md" flash-low
+ar consult "$TASKS/c.md" hydrogen-low
 check "c5d pid okunamayan taze kilit → exit 2 (yaş kuralı)" eq "$RC" 2
 check "c5e pid'siz taze kilit bozulmadı" test -d "$STATE/agy.lock"
 touch -d '2020-01-01 00:00:00' "$STATE/agy.lock"
-ar consult "$TASKS/c.md" flash-low
+ar consult "$TASKS/c.md" hydrogen-low
 check "c6 pid'siz ve eski kilit temizlenir (exit 0)" eq "$RC" 0
 check "c7 temizleme notu stderr'de" has "$ERR" "kilit temizlendi"
 check "c8 kilit çağrı sonunda serbest" nolock
 mkdir -p "$STATE/agy.lock"; echo "$DP consult 1000" > "$STATE/agy.lock/info"
-ar consult "$TASKS/c.md" flash-low
+ar consult "$TASKS/c.md" hydrogen-low
 check "c6b ölü+eski kilit temizlenir, çağrı geçer" eq "$RC" 0
 rm -rf "$STATE/agy.lock"; echo x > "$STATE/agy.lock"
-ar consult "$TASKS/c.md" flash-low
+ar consult "$TASKS/c.md" hydrogen-low
 check "c9 agy.lock dosyaysa (mkdir olmaz, okunamaz) → exit 2, sonsuz döngü yok" eq "$RC" 2
 check "c9b mesaj: kilit oluşturulamadı" has "$ERR" "kilit oluşturulamadı"
 rm -f "$STATE/agy.lock"
 # gerçek arka plan tutucu: consult, run kilide takılır; --worktree muaf; tutucu bitince kilit serbest
 mk c2.md "$BASE"; mk c3.md "$BASE"; mk c4.md "$BASE"; fake 0 "ok"
-( cd "$REPO" && FAKE_SLEEP=7 exec bash "$AGY_RUN" consult "$TASKS/c2.md" flash-low >"$T/bg.out" 2>&1 ) & BG=$!; BGPIDS+=("$BG")
+( cd "$REPO" && FAKE_SLEEP=7 exec bash "$AGY_RUN" consult "$TASKS/c2.md" hydrogen-low >"$T/bg.out" 2>&1 ) & BG=$!; BGPIDS+=("$BG")
 check "c10 arka plan tutucu kilidi aldı" wait_lock
-ar consult "$TASKS/c3.md" flash-low
+ar consult "$TASKS/c3.md" hydrogen-low
 check "c11 tutucu varken consult → exit 2 (pid'li mesaj)" eq "$RC$(has "$ERR" 'başka agy çağrısı sürüyor: consult (' && echo ok)" 2ok
-ar run flash-low "$TASKS/c3.md"
+ar run hydrogen-low "$TASKS/c3.md"
 check "c12 tutucu varken --worktree'siz run → exit 2" eq "$RC" 2
-ar run --worktree flash-low "$TASKS/c4.md"
+ar run --worktree hydrogen-low "$TASKS/c4.md"
 check "c13 --worktree run kilitten muaf (exit 0)" eq "$RC" 0
 check "c13b muaf run tutucunun kilidine dokunmadı" test -d "$STATE/agy.lock"
 wait "$BG" 2>/dev/null
 check "c14 tutucu bitince kilit serbest" nolock
 # kirli ağaçta run: kilit alındıktan sonra exit 2 → kilit yine serbest
 echo x > "$REPO/kirli.txt"; mk c5.md "$BASE"
-ar run flash-low "$TASKS/c5.md"
+ar run hydrogen-low "$TASKS/c5.md"
 check "c15 kirli ağaç → exit 2" eq "$RC" 2
 check "c15b mesaj: çalışma ağacı kirli" has "$ERR" "kirli"
 check "c15c exit 2 sonrası kilit serbest" nolock
 rm -f "$REPO/kirli.txt"
 # TERM sinyali: trap on_exit exit 143, kilit serbest, .rc=143, son satır AGY_SONUC
 mk c6.md "$BASE"
-( cd "$REPO" && FAKE_SLEEP=3 exec bash "$AGY_RUN" consult "$TASKS/c6.md" flash-low >"$T/sig.out" 2>&1 ) & SG=$!; BGPIDS+=("$SG")
+( cd "$REPO" && FAKE_SLEEP=3 exec bash "$AGY_RUN" consult "$TASKS/c6.md" hydrogen-low >"$T/sig.out" 2>&1 ) & SG=$!; BGPIDS+=("$SG")
 wait_lock; wait_running c6   # run oturum/.running işaretçisini başlatmadan TERM gönderilirse .rc yazılamaz (yarış)
 kill -TERM "$SG" 2>/dev/null; wait "$SG" 2>/dev/null; SRC=$?
 check "c16 TERM → süreç exit 143" eq "$SRC" 143
@@ -179,7 +179,7 @@ check "c17 on_exit başında INT/TERM/HUP yok sayılır" has "$(sed -n '/^on_exi
 # atomik ölü kilit temizliği: iki eşzamanlı çağrı, tam biri kilidi alır
 mkdir -p "$STATE/agy.lock"; echo "$DP consult $(date +%s)" > "$STATE/agy.lock/info"
 mk c7.md "$BASE"; fake 0 "ok"; RP=()
-for n in 1 2; do ( cd "$REPO" && FAKE_SLEEP=6 bash "$AGY_RUN" consult "$TASKS/c7.md" flash-low >/dev/null 2>&1; echo $? > "$T/race$n.rc" ) & RP+=("$!"); BGPIDS+=("$!"); done
+for n in 1 2; do ( cd "$REPO" && FAKE_SLEEP=6 bash "$AGY_RUN" consult "$TASKS/c7.md" hydrogen-low >/dev/null 2>&1; echo $? > "$T/race$n.rc" ) & RP+=("$!"); BGPIDS+=("$!"); done
 wait "${RP[@]}" 2>/dev/null
 R1C="$(cat "$T/race1.rc" 2>/dev/null)"; R2C="$(cat "$T/race2.rc" 2>/dev/null)"
 check "c18 ölü kilit yarışında tam bir çağrı alır (0+2)" eq "$(( ${R1C:-99} + ${R2C:-99} ))$(printf '%s\n%s\n' "${R1C:-99}" "${R2C:-99}" | sort | tr '\n' ' ')" "20 2 "
@@ -191,70 +191,70 @@ mk d.md "$BASE"
   echo 'R2 [yüksek] B.cs:5 | null | x | y | - | z | güven: şüphe'
   echo '  R3 [düşük] C.cs:1 | ad | x | y | - | z | güven: kesin'
   for i in $(seq 1 120); do echo "dolgu satırı $i ................................................"; done; } > "$T/d1.txt"
-fakeout "$T/d1.txt"; ar consult "$TASKS/d.md" flash-low
+fakeout "$T/d1.txt"; ar consult "$TASKS/d.md" hydrogen-low
 check "d1 yeni biçim: BULGU_SAYISI=3" has "$OUT" "BULGU_SAYISI=3"
 check "d2 3 bulgu satırının hepsi konsolda" eq "$(printf '%s\n' "$OUT" | grep -c -E '^[[:space:]]*R[0-9] \[')" 3
 check "d3 dolgu konsola basılmadı" hasnt "$OUT" "dolgu satırı 50"
 check "d4 TAM_CIKTI yolu var ve dosya dolu" test -s "$(printf '%s\n' "$OUT" | sed -n 's/^TAM_CIKTI=//p' | tail -n 1)"
 check "d5 tam çıktı dosyada (5KB+ baştan kırpılmadı)" has "$(cat "${LAST##*out=}")" "dolgu satırı 120"
 printf '%s\n' '[yüksek] A.cs:3 - sorun bir' '[orta] B.cs:9 - sorun iki' > "$T/d2.txt"
-fakeout "$T/d2.txt"; ar consult "$TASKS/d.md" flash-low
+fakeout "$T/d2.txt"; ar consult "$TASKS/d.md" hydrogen-low
 check "d6 eski biçim sayılır: BULGU_SAYISI=2" has "$OUT" "BULGU_SAYISI=2"
-fake 0 "BULGU YOK"; ar consult "$TASKS/d.md" flash-low
+fake 0 "BULGU YOK"; ar consult "$TASKS/d.md" hydrogen-low
 check "d7 BULGU YOK → 0" has "$OUT" "BULGU_SAYISI=0"
 check "d8 BULGU YOK → BICIM_DISI yok" hasnt "$OUT" "BICIM_DISI"
-fake 0 "Genel olarak her şey iyi görünüyor."; ar consult "$TASKS/d.md" flash-low
+fake 0 "Genel olarak her şey iyi görünüyor."; ar consult "$TASKS/d.md" hydrogen-low
 check "d9 biçim dışı → BICIM_DISI=1" has "$OUT" "BICIM_DISI=1"
 check "d10 biçim dışı → BULGU_SAYISI=? (0 değil) ve metin gösterilir" eq "$(has "$OUT" 'BULGU_SAYISI=?' && hasnt "$OUT" 'BULGU_SAYISI=0' && has "$OUT" 'her şey iyi' && echo ok)" ok
 for i in $(seq 1 100); do echo "satir $i serbest metin"; done > "$T/d4.txt"
-fakeout "$T/d4.txt"; ar consult "$TASKS/d.md" flash-low
+fakeout "$T/d4.txt"; ar consult "$TASKS/d.md" hydrogen-low
 check "d13 biçim dışı: ilk 80 satır gösterilir (80 var, 81 yok)" eq "$(has "$OUT" 'satir 80 serbest' && hasnt "$OUT" 'satir 81 serbest' && echo ok)" ok
 { echo 'R1 [yüksek] A.cs:1 | gerçek | x | y | - | z | güven: kesin'
   printf '%s\n' '```' 'R9 [kritik] sahte örnek' '[düşük] sahte iki' '```'
   echo '- R2 [orta] B.cs:2 | madde işaretli | x | y | - | z | güven: kesin'
   echo '**R3 [düşük] C.cs:3 | kalın | x | y | - | z | güven: kesin**'
   echo '> R4 [orta] D.cs:4 | alıntı | x | y | - | z | güven: şüphe'; } > "$T/d5.txt"
-fakeout "$T/d5.txt"; ar consult "$TASKS/d.md" flash-low
+fakeout "$T/d5.txt"; ar consult "$TASKS/d.md" hydrogen-low
 check "d14 kod çiti içi sayılmaz; -, ** ve > öneki kabul: BULGU_SAYISI=4" has "$OUT" "BULGU_SAYISI=4"
 check "d14b çit içi sahte satırlar konsolda yok" hasnt "$OUT" "sahte"
-fake 0 '**BULGU YOK**'; ar consult "$TASKS/d.md" flash-low
+fake 0 '**BULGU YOK**'; ar consult "$TASKS/d.md" hydrogen-low
 check "d15 **BULGU YOK** → 0, BICIM_DISI yok" eq "$(has "$OUT" 'BULGU_SAYISI=0' && hasnt "$OUT" 'BICIM_DISI' && echo ok)" ok
-fake 0 'BULGU YOK.'; ar consult "$TASKS/d.md" flash-low
+fake 0 'BULGU YOK.'; ar consult "$TASKS/d.md" hydrogen-low
 check "d15b 'BULGU YOK.' → 0" has "$OUT" "BULGU_SAYISI=0"
 printf '%s\n' 'Not: incelendi.' 'BULGU YOK' > "$T/d6.txt"
-fakeout "$T/d6.txt"; ar consult "$TASKS/d.md" flash-low
+fakeout "$T/d6.txt"; ar consult "$TASKS/d.md" hydrogen-low
 check "d15c yanında bilgi satırı olsa da BULGU YOK → 0" eq "$(has "$OUT" 'BULGU_SAYISI=0' && hasnt "$OUT" 'BICIM_DISI' && echo ok)" ok
 printf '%s\n' '## ÖZET' '| T1 | x |' '### T1 Başlık' 'gövde' '# Sonuç' 'dışarıda' > "$T/d3.txt"
-fakeout "$T/d3.txt"; AGY_CONSULT_FULL=1 ar consult "$TASKS/d.md" flash-low
+fakeout "$T/d3.txt"; AGY_CONSULT_FULL=1 ar consult "$TASKS/d.md" hydrogen-low
 check "d11 FULL: SATIR=6" has "$OUT" "SATIR=6"
 check "d12 FULL: ## ÖZET içeriği ve ### alt başlığı dahil, # üst başlıkta biter" eq "$(has "$OUT" '| T1 | x |' && has "$OUT" 'gövde' && hasnt "$OUT" 'dışarıda' && echo ok)" ok
 printf '%s\n' '# ÖZET' 'içerik' '## Alt' 'alt içerik' '# Diğer' 'dışarıda' > "$T/d7.txt"
-fakeout "$T/d7.txt"; AGY_CONSULT_FULL=1 ar consult "$TASKS/d.md" flash-low
+fakeout "$T/d7.txt"; AGY_CONSULT_FULL=1 ar consult "$TASKS/d.md" hydrogen-low
 check "d16 FULL: tek # ÖZET başlığı yakalanır, alt başlık dahil, # Diğer'de biter" eq "$(has "$OUT" 'alt içerik' && hasnt "$OUT" 'dışarıda' && hasnt "$OUT" 'OZET_YOK' && echo ok)" ok
 printf '%s\n' '### ÖZET' 'a' '#### alt' 'b' '## Üst' 'dışarıda' > "$T/d8.txt"
-fakeout "$T/d8.txt"; AGY_CONSULT_FULL=1 ar consult "$TASKS/d.md" flash-low
+fakeout "$T/d8.txt"; AGY_CONSULT_FULL=1 ar consult "$TASKS/d.md" hydrogen-low
 check "d17 FULL: ### ÖZET: #### alt dahil, ## üst başlıkta biter" eq "$(has "$OUT" '#### alt' && hasnt "$OUT" 'dışarıda' && echo ok)" ok
 printf '%s\n' '## ÖZET' '```' '## çit içi başlık' '```' 'devam' '## Bitti' 'dışarıda' > "$T/d9.txt"
-fakeout "$T/d9.txt"; AGY_CONSULT_FULL=1 ar consult "$TASKS/d.md" flash-low
+fakeout "$T/d9.txt"; AGY_CONSULT_FULL=1 ar consult "$TASKS/d.md" hydrogen-low
 check "d18 FULL: kod çiti içindeki başlık bölümü bitirmez" eq "$(has "$OUT" 'çit içi başlık' && has "$OUT" 'devam' && hasnt "$OUT" 'dışarıda' && echo ok)" ok
-fake 0 "özet yok"; AGY_CONSULT_FULL=1 ar consult "$TASKS/d.md" flash-low
+fake 0 "özet yok"; AGY_CONSULT_FULL=1 ar consult "$TASKS/d.md" hydrogen-low
 check "d19 FULL: ÖZET yoksa OZET_YOK=1" has "$OUT" "OZET_YOK=1"
 
 # (e) inceleme ön kontrolü
 printf '%s\n' 'DALGA: TE   İŞ TÜRÜ: review   ZORLUK: orta   BOYUT: S' 'HEDEF: incele' > "$TASKS/e1.md"
-fake 0 "BULGU YOK"; ar consult "$TASKS/e1.md" argon-high
+fake 0 "BULGU YOK"; ar consult "$TASKS/e1.md" carbon-high
 check "e1 review + KONTROL LİSTESİ/BAĞLAM yok → exit 2" eq "$RC" 2
 check "e2 mesaj" has "$ERR" "KONTROL LİSTESİ/BAĞLAM yok"
 printf '%s\n' 'DALGA: TE   İŞ TÜRÜ: review   ZORLUK: orta   BOYUT: S' 'BAĞLAM: ortak davranış' 'KONTROL LİSTESİ: idor' > "$TASKS/e2.md"
-ar consult "$TASKS/e2.md" argon-high
+ar consult "$TASKS/e2.md" carbon-high
 check "e3 review + ikisi de var → exit 0" eq "$RC" 0
 printf '%s\n' 'DALGA: TE   İŞ TÜRÜ: review   ZORLUK: orta   BOYUT: S' 'BAĞLAM: yalnız bağlam' > "$TASKS/e5.md"
-ar consult "$TASKS/e5.md" argon-high
+ar consult "$TASKS/e5.md" carbon-high
 check "e5 review + yalnız BAĞLAM var (KONTROL LİSTESİ yok) → exit 2" eq "$RC" 2
 printf '%s\n' 'DALGA: TE   İŞ TÜRÜ: review   ZORLUK: orta   BOYUT: S' 'KONTROL LİSTESİ: yalnız liste' > "$TASKS/e6.md"
-ar consult "$TASKS/e6.md" argon-high
+ar consult "$TASKS/e6.md" carbon-high
 check "e6 review + yalnız KONTROL LİSTESİ var (BAĞLAM yok) → exit 2" eq "$RC" 2
-mk e3.md "$BASE"; ar consult "$TASKS/e3.md" argon-high
+mk e3.md "$BASE"; ar consult "$TASKS/e3.md" carbon-high
 check "e4 review olmayan consult etkilenmez (başlıksız bile exit 0)" eq "$RC" 0
 
 # (f) attach-diff
@@ -301,18 +301,18 @@ check "f11 AGY_DIFF_BUYUK=1 ile 30000 baytlık diff yine → exit 2" eq "$RC" 2
 printf '%s\n' 'DALGA: TE   İŞ TÜRÜ: review   ZORLUK: orta   BOYUT: S' 'BAĞLAM: ortak davranış' 'KONTROL LİSTESİ: idor' > "$TASKS/f12.md"
 printf '%s\n' 'DALGA: TE   İŞ TÜRÜ: mekanik   ZORLUK: kolay   BOYUT: S' 'HEDEF: deneme' > "$TASKS/f13.md"
 unset AGY_TIMEOUT; fake 124 "zaman"
-ar consult "$TASKS/f12.md" argon-high
+ar consult "$TASKS/f12.md" carbon-high
 check "f12 review consult, AGY_TIMEOUT yok → 600 sn" has "$OUT" "ZAMAN AŞIMI (600s)"
 check "f12b review consult zaman aşımı exit 1" eq "$RC" 1
-ar consult "$TASKS/f13.md" argon-high
+ar consult "$TASKS/f13.md" carbon-high
 check "f13 review olmayan consult varsayılanı 900 sn (değişmedi)" has "$OUT" "ZAMAN AŞIMI (900s)"
 export AGY_TIMEOUT=77
-ar consult "$TASKS/f12.md" argon-high
+ar consult "$TASKS/f12.md" carbon-high
 check "f14 review consult açık AGY_TIMEOUT'a saygı duyar" has "$OUT" "ZAMAN AŞIMI (77s)"
 export AGY_TIMEOUT=60; fake 0 "tamam"
 
 # f15: verdict --yol ab-flash / ab-hydrogen kabul edilir
-mk f16.md "$BASE"; fake 0 "ok"; ar run flash-low "$TASKS/f16.md"
+mk f16.md "$BASE"; fake 0 "ok"; ar run hydrogen-low "$TASKS/f16.md"
 ar verdict "$TASKS/f16.md" kabul --yol ab-flash
 check "f15 verdict --yol ab-flash kabul" eq "$RC" 0
 ar verdict "$TASKS/f16.md" kabul --yol ab-hydrogen
@@ -350,41 +350,41 @@ check "g11b kısaltılmış neden geçerli UTF-8" eq "$(printf '%s' "$GOT" | ico
 
 # (h) kör tekrar koruması
 mk h.md "$BASE"; fake 1 "hata"
-ar run flash-low "$TASKS/h.md"
+ar run hydrogen-low "$TASKS/h.md"
 check "h1 ilk deneme exit 1" eq "$RC" 1
-ar run flash-low "$TASKS/h.md"
+ar run hydrogen-low "$TASKS/h.md"
 check "h2 aynı sha+tier tekrar → exit 2" eq "$RC" 2
 check "h3 mesaj: başarısız oldu" has "$ERR" "başarısız oldu"
-ar run flash-high "$TASKS/h.md"
+ar run hydrogen-medium "$TASKS/h.md"
 check "h4 tier değişince engellenmez (gerçek çağrı: exit 1)" eq "$RC" 1
-echo "ÖNCEKİ DENEME: flash-low hata verdi" >> "$TASKS/h.md"; fake 0 "düzeldi"
-ar run flash-low "$TASKS/h.md"
+echo "ÖNCEKİ DENEME: hydrogen-low hata verdi" >> "$TASKS/h.md"; fake 0 "düzeldi"
+ar run hydrogen-low "$TASKS/h.md"
 check "h5 görev dosyası değişince geçer" eq "$RC" 0
-mk h2.md "$BASE"; fake 1 "hata"; ar run flash-low "$TASKS/h2.md"; ar run flash-low "$TASKS/h2.md"
+mk h2.md "$BASE"; fake 1 "hata"; ar run hydrogen-low "$TASKS/h2.md"; ar run hydrogen-low "$TASKS/h2.md"
 check "h6 (ön koşul) h2 engellendi" eq "$RC" 2
-AGY_TEKRAR=1 ar run flash-low "$TASKS/h2.md"
+AGY_TEKRAR=1 ar run hydrogen-low "$TASKS/h2.md"
 check "h7 AGY_TEKRAR=1 ile geçer (exit 1: gerçek çağrı yapıldı)" eq "$RC" 1
 check "h8 AGY_TEKRAR=1 pulse not'ta tekrar=1" has "$(awk -F'\t' '$2=="agy" && $6=="h2.md"{print $25}' "$PULSE" | tail -n 1)" "tekrar=1"
 mk h3.md "$BASE"; fake 1 "x"; export FAKE_ERR="RESOURCE_EXHAUSTED quota"
-ar run flash-low "$TASKS/h3.md"; check "h9 kota: ilk deneme exit 4" eq "$RC" 4
-ar run flash-low "$TASKS/h3.md"; check "h9b exit 4 sonrası aynı sha+tier engellenmez (tekrar exit 4)" eq "$RC" 4
+ar run hydrogen-low "$TASKS/h3.md"; check "h9 kota: ilk deneme exit 4" eq "$RC" 4
+ar run hydrogen-low "$TASKS/h3.md"; check "h9b exit 4 sonrası aynı sha+tier engellenmez (tekrar exit 4)" eq "$RC" 4
 mk h5.md "$BASE"; fake 0; export FAKE_EMPTY=1
-ar run flash-low "$TASKS/h5.md"; check "h10 belirsiz: ilk deneme exit 3" eq "$RC" 3
-ar run flash-low "$TASKS/h5.md"; check "h10b exit 3 sonrası aynı sha+tier engellenmez (tekrar exit 3)" eq "$RC" 3
+ar run hydrogen-low "$TASKS/h5.md"; check "h10 belirsiz: ilk deneme exit 3" eq "$RC" 3
+ar run hydrogen-low "$TASKS/h5.md"; check "h10b exit 3 sonrası aynı sha+tier engellenmez (tekrar exit 3)" eq "$RC" 3
 check "h10c exit 3/4 attempts.tsv'ye kaydedilir (h3: 4,4; h5: 3,3)" eq "$(awk -F'\t' '($2 ~ /h3\.md$/ || $2 ~ /h5\.md$/) && ($6=="3" || $6=="4")' "$STATE/attempts.tsv" | wc -l | tr -d '[:space:]')" 4
 mk h4.md "$BASE"; fake 1 "hata"
-ar run flash-low "$TASKS/h4.md"; check "h11 ilk deneme exit 1" eq "$RC" 1
-ar run flash-low "../görev dosyaları ç/h4.md"
+ar run hydrogen-low "$TASKS/h4.md"; check "h11 ilk deneme exit 1" eq "$RC" 1
+ar run hydrogen-low ".claude/tasks/görev dosyaları ç/h4.md"
 check "h11b göreli yol ile tekrar → kanonik eşleşme, exit 2 'başarısız oldu'" eq "$RC$(has "$ERR" 'başarısız oldu' && echo ok)" 2ok
-ar run flash-low "$TASKS/./h4.md"
+ar run hydrogen-low "$TASKS/./h4.md"
 check "h11c ./ ile yazılmış yol → exit 2 'başarısız oldu'" eq "$RC$(has "$ERR" 'başarısız oldu' && echo ok)" 2ok
 if command -v cygpath >/dev/null 2>&1; then
   WP="$(cygpath -w "$TASKS/h4.md")"
-  ar run flash-low "$WP"
+  ar run hydrogen-low "$WP"
   check "h11d ters eğik çizgili Windows yolu → exit 2 'başarısız oldu'" eq "$RC$(has "$ERR" 'başarısız oldu' && echo ok)" 2ok
 fi
 cp "$TASKS/h4.md" "$TASKS/h4-kopya.md"
-ar run flash-low "$TASKS/h4-kopya.md"
+ar run hydrogen-low "$TASKS/h4-kopya.md"
 check "h12 yeniden adlandırılmış aynı içerikli kopya yol eşlemesiyle engellenmez (gerçek çağrı: exit 1)" eq "$RC" 1
 
 # (i) verdict
@@ -419,12 +419,12 @@ ar verdict "$TASKS/a.md" kabul
 check "i16 yol yoksa verdict exit 0" eq "$RC" 0
 check "i16b yol yoksa yol=orkestra stderr notu" has "$ERR" "yol=orkestra"
 check "i17 not'ta yol=orkestra" has "$(awk -F'\t' '$2=="verdict" && $6=="a.md"{print $25}' "$PULSE" | tail -n 1)" "yol=orkestra"
-mk r.md "$BASE"; fake 0 "ok"; ar run flash-low "$TASKS/r.md"
+mk r.md "$BASE"; fake 0 "ok"; ar run hydrogen-low "$TASKS/r.md"
 check "i18a (ön koşul) r.md ilk run exit 0" eq "$RC" 0
 ar verdict "$TASKS/r.md" ret --sinif kod --tur 1
 check "i18 ret --sinif kod geçer" eq "$RC" 0
 check "i19 not'ta sinif=kod" has "$(awk -F'\t' '$2=="verdict" && $6=="r.md"{print $25}' "$PULSE" | tail -n 1)" "sinif=kod"
-ar run flash-low "$TASKS/r.md"
+ar run hydrogen-low "$TASKS/r.md"
 check "i20 ret sonrası aynı sha+tier run → exit 2 (kör tekrar)" eq "$RC$(has "$ERR" 'başarısız oldu' && echo ok)" 2ok
 ar verdict "$TASKS/r.md" ret --sinif "?" --tur 2
 check "i21 --sinif ? kabul edilir" eq "$RC" 0
@@ -441,64 +441,64 @@ check "i25b not tab/LF boşluğa çevrilir, ';' korunur, dogrulandi ';'→','" e
 check "i25c pulse.tsv tüm satırlar 25 sütun (TSV kaçış)" eq "$(awk -F'\t' 'NF!=25' "$PULSE" | wc -l | tr -d '[:space:]')" 0
 ar verdict "$TASKS/a.md" ret --sinif $'kod\tx' --tur 1
 check "i25d --sinif içinde tab → enum dışı exit 2" eq "$RC" 2
-# kanonik yol eşlemesi: aynı ada sahip farklı dizindeki iki görev
-mkdir -p "$T/projA" "$T/projB"
-printf '%s\n' 'KRİTİK: evet' 'HEDEF: A içeriği' > "$T/projA/T1.md"; printf '%s\n' 'KRİTİK: hayır' 'HEDEF: B içeriği' > "$T/projB/T1.md"
-fake 1 "hata"; ar run flash-low "$T/projA/T1.md"
-ar verdict "$T/projB/T1.md" ret --sinif kod --tur 1
+# kanonik yol eşlemesi: aynı ada sahip farklı dizindeki iki görev (izinli kök altında)
+mkdir -p "$TASKS/projA" "$TASKS/projB"
+printf '%s\n' 'KRİTİK: evet' 'HEDEF: A içeriği' > "$TASKS/projA/T1.md"; printf '%s\n' 'KRİTİK: hayır' 'HEDEF: B içeriği' > "$TASKS/projB/T1.md"
+fake 1 "hata"; ar run hydrogen-low "$TASKS/projA/T1.md"
+ar verdict "$TASKS/projB/T1.md" ret --sinif kod --tur 1
 ALAST="$(tail -n 1 "$STATE/attempts.tsv")"
 check "i26 ret kaydı verdict'e verilen dosyanın yolu (projB)" has "$(printf '%s' "$ALAST" | cut -f2)" "projB/T1.md"
-check "i26b ret kaydı projB'nin güncel sha'sı" eq "$(printf '%s' "$ALAST" | cut -f3)" "$(sha256sum < "$T/projB/T1.md" | cut -d' ' -f1)"
+check "i26b ret kaydı projB'nin güncel sha'sı" eq "$(printf '%s' "$ALAST" | cut -f3)" "$(sha256sum < "$TASKS/projB/T1.md" | cut -d' ' -f1)"
 check "i26c ret kaydı cmd=verdict sonuc=ret" eq "$(printf '%s' "$ALAST" | cut -f5,6 | tr '\t' ' ')" "verdict ret"
 ar verdict T1.md ret --sinif kod --tur 2
 check "i27 yalnız ad verilirse attempts.tsv'deki son kayıttan çözülür (exit 0)" eq "$RC" 0
 check "i27b ad ile verilen ret kaydı yine tam yolla yazılır" has "$(tail -n 1 "$STATE/attempts.tsv" | cut -f2)" "projB/T1.md"
 # yalnız ad + attempts.tsv'de ters bölülü (Windows) yol: awk adı doğru ayıklar (canon_file başarısız dalı; gawk 5.4'te eski regex "unterminated regexp" idi)
 mk w1.md "$BASE"; WBS="$(cd "$TASKS" && pwd -W | tr '/' '\\')\\w1.md"
-printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$WBS" "$(sha256sum < "$TASKS/w1.md" | cut -d' ' -f1)" flash-low run 1 >> "$STATE/attempts.tsv"
+printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$WBS" "$(sha256sum < "$TASKS/w1.md" | cut -d' ' -f1)" hydrogen-low run 1 >> "$STATE/attempts.tsv"
 ar verdict w1.md ret --sinif kod --tur 1
 check "i27c ters bölülü attempts yolu: awk hatasız (exit 0), ret kaydı aynı yolla yazıldı" eq "$RC$(has "$ERR" 'awk' && echo awkhata)$(tail -n 1 "$STATE/attempts.tsv" | cut -f2,5,6 | tr '\t' ' ')" "0$WBS verdict ret"
 # ret sonrası görev düzeltilirse düzeltilmiş dosya kör tekrar sayılmaz (attempts'e RUN anındaki sha yazılır, güncel sha değil)
-mk r3.md "$BASE"; fake 1 "x"; ar run flash-low "$TASKS/r3.md"
+mk r3.md "$BASE"; fake 1 "x"; ar run hydrogen-low "$TASKS/r3.md"
 printf 'DÜZELTME: yeni adım\n' >> "$TASKS/r3.md"
 ar verdict "$TASKS/r3.md" ret --sinif kod --tur 1
-ar run flash-low "$TASKS/r3.md"
+ar run hydrogen-low "$TASKS/r3.md"
 check "i27d run → dosyayı düzelt → verdict ret → aynı tier run ENGELLENMEZ (gerçek çağrı: exit 1, kör tekrar mesajı yok)" eq "$RC$(has "$ERR" 'başarısız oldu' && echo engel)" 1
-mk r3b.md "$BASE"; fake 1 "x"; ar run flash-low "$TASKS/r3b.md"
+mk r3b.md "$BASE"; fake 1 "x"; ar run hydrogen-low "$TASKS/r3b.md"
 ar verdict "$TASKS/r3b.md" ret --sinif kod --tur 1
-ar run flash-low "$TASKS/r3b.md"
+ar run hydrogen-low "$TASKS/r3b.md"
 check "i27e kontrol: dosya değişmediyse ret sonrası aynı tier run engellenir (exit 2)" eq "$RC$(has "$ERR" 'başarısız oldu' && echo engel)" 2engel
 # --yol verilince not'tan yol= silinir; kalan boşluk kırpılır
-mk r5.md "$BASE"; fake 0 "ok"; ar run flash-low "$TASKS/r5.md"
+mk r5.md "$BASE"; fake 0 "ok"; ar run hydrogen-low "$TASKS/r5.md"
 ar verdict "$TASKS/r5.md" kabul --tur 1 --yol hizli --not "bar  yol=merdiven"
 check "i27f --yol ile not'taki yol= silinir, baştaki/sondaki boşluk kalmaz" eq "$(note_of verdict r5.md)" "bar;yol=hizli"
 # ölü kilit temizliğinde araya giren yeni kilit geri mv ile İÇ İÇE taşınmaz (stale kopya silinir)
 check "c19 acquire_lock stale kopyayı yeni kilidin içine geri taşımaz" eq "$(grep -c 'mv "\$stale" "\$LOCK_DIR"' "$AGY_RUN")" 0
 # "son agy satırı": run|swarm öncelikli, test işaretsiz; yoksa consult
-mk v1.md "$BASE"; fake 1 "hata"; ar run flash-low "$TASKS/v1.md"
-fake 0 "BULGU YOK"; ar consult "$TASKS/v1.md" argon-high
+mk v1.md "$BASE"; fake 1 "hata"; ar run hydrogen-low "$TASKS/v1.md"
+fake 0 "BULGU YOK"; ar consult "$TASKS/v1.md" carbon-high
 ar verdict "$TASKS/v1.md" kabul --tur 1
 check "i28 run(exit 1) sonrası consult(exit 0) olsa da run seçilir → --dogrulandi ister (exit 2)" eq "$RC$(has "$ERR" 'exit=1' && echo ok)" 2ok
 ar verdict "$TASKS/e2.md" kabul --tur 1
 check "i29 consult-yalnız görev: verdict consult satırına düşer (exit 0)" eq "$RC" 0
-check "i29b consult satırından tier=argon-high alınır" eq "$(awk -F'\t' '$2=="verdict" && $6=="e2.md"{print $8}' "$PULSE" | tail -n 1)" "argon-high"
-mk v2.md "$BASE"; fake 0 "ok"; ar run flash-low "$TASKS/v2.md"
-mkrow "$(( $(date +%s) + 5 ))" agy TD v2.md flash-low run 1 "not=test" >> "$PULSE"
+check "i29b consult satırından tier=carbon-high alınır" eq "$(awk -F'\t' '$2=="verdict" && $6=="e2.md"{print $8}' "$PULSE" | tail -n 1)" "carbon-high"
+mk v2.md "$BASE"; fake 0 "ok"; ar run hydrogen-low "$TASKS/v2.md"
+mkrow "$(( $(date +%s) + 5 ))" agy TD v2.md hydrogen-low run 1 "not=test" >> "$PULSE"
 ar verdict "$TASKS/v2.md" kabul --tur 1
 check "i30 test işaretli (not=test) agy satırı atlanır: exit 0'lı gerçek run seçilir" eq "$RC" 0
 # Kontrol: AYNI sentetik satır (exit 1, daha yeni) test işaretsiz olsaydı seçilir ve --dogrulandi isterdi (exit 2); yani i30'u geçiren şey proje/ad eşleşmesi değil, filtredir.
-mk v3.md "$BASE"; fake 0 "ok"; ar run flash-low "$TASKS/v3.md"
-mkrow "$(( $(date +%s) + 5 ))" agy TD v3.md flash-low run 1 "-" >> "$PULSE"
+mk v3.md "$BASE"; fake 0 "ok"; ar run hydrogen-low "$TASKS/v3.md"
+mkrow "$(( $(date +%s) + 5 ))" agy TD v3.md hydrogen-low run 1 "-" >> "$PULSE"
 ar verdict "$TASKS/v3.md" kabul --tur 1
 check "i30b kontrol: işaretsiz exit=1'li daha yeni satır seçilir → kabul exit 2 (filtre gerçekten ayırıyor)" eq "$RC$(has "$ERR" 'exit=1' && echo ok)" 2ok
 
 # (j) status
 SJ="$STATE/runs/jtask"; mkdir -p "$SJ"
 sleep 300 & LIVE2=$!; BGPIDS+=("$LIVE2")
-echo "$LIVE2 run" > "$SJ/20260101-000000-run-flash-low.running"
+echo "$LIVE2 run" > "$SJ/20260101-000000-run-hydrogen-low.running"
 ar status jtask.md
 check "j1 çalışıyor (exit 0)" eq "$RC$LAST" "0DURUM=calisiyor"
-rm -f "$SJ/20260101-000000-run-flash-low.running"; echo 0 > "$SJ/20260101-000000-run-flash-low.rc"
+rm -f "$SJ/20260101-000000-run-hydrogen-low.running"; echo 0 > "$SJ/20260101-000000-run-hydrogen-low.rc"
 ar status "$TASKS/jtask.md"
 check "j2 bitti exit=0 out= (exit 0)" eq "$RC$(has "$LAST" 'DURUM=bitti exit=0 out=' && echo ok)" 0ok
 ar status yok-gorev.md
@@ -509,7 +509,7 @@ kill "$LIVE2" 2>/dev/null
 
 # (k) pending
 printf '%s\n' 'KRİTİK: hayır' 'DALGA: DK   İŞ TÜRÜ: mekanik   ZORLUK: kolay   BOYUT: S' > "$TASKS/k.md"
-fake 0 "ok"; ar run flash-low "$TASKS/k.md"
+fake 0 "ok"; ar run hydrogen-low "$TASKS/k.md"
 ar pending --dalga DK
 check "k1 verdict'siz run listelenir" has "$OUT" "gorev=k.md"
 check "k2 VERDICTSIZ=1" has "$LAST" "VERDICTSIZ=1"
@@ -523,8 +523,8 @@ check "k4 --since süzgeci (filtresiz > 0 iken 0)" eq "$LAST" "VERDICTSIZ=0"
 ar pending --since yanlis
 check "k5 geçersiz --since → exit 2" eq "$RC" 2
 # aynı saniye: sıra pulse.tsv satır sırasına göredir
-mkrow 100 agy DS1 s1.md flash-low run 0 - >> "$PULSE"; mkrow 100 verdict DS1 s1.md ? verdict 0 yol=orkestra >> "$PULSE"
-mkrow 100 verdict DS2 s2.md ? verdict 0 yol=orkestra >> "$PULSE"; mkrow 100 agy DS2 s2.md flash-low run 0 - >> "$PULSE"
+mkrow 100 agy DS1 s1.md hydrogen-low run 0 - >> "$PULSE"; mkrow 100 verdict DS1 s1.md ? verdict 0 yol=orkestra >> "$PULSE"
+mkrow 100 verdict DS2 s2.md ? verdict 0 yol=orkestra >> "$PULSE"; mkrow 100 agy DS2 s2.md hydrogen-low run 0 - >> "$PULSE"
 check "k6a elle satırlar 25 sütun" eq "$(awk -F'\t' 'NF!=25' "$PULSE" | wc -l | tr -d '[:space:]')" 0
 ar pending --dalga DS1
 check "k6 aynı saniye: run'dan SONRAKİ verdict → bekleyen yok" eq "$LAST" "VERDICTSIZ=0"
@@ -684,19 +684,23 @@ check "m18b başarı mesajı basılmadı" hasnt "$OUT" "kancası kuruldu"
 
 # (n) eski kullanım biçimleri
 mk n.md "$BASE"; fake 0 "tamam"
-ar run flash-low "$TASKS/n.md"; check "n1 eski: run <tier> <görev>" eq "$RC" 0
-ar consult "$TASKS/n.md" argon-high; check "n2 eski: consult <görev> <tier>" eq "$RC" 0
+ar run hydrogen-low "$TASKS/n.md"; check "n1 eski: run <tier> <görev>" eq "$RC" 0
+ar consult "$TASKS/n.md" carbon-high; check "n2 eski: consult <görev> <tier>" eq "$RC" 0
 ar consult "$TASKS/n.md"; check "n3 eski: consult <görev> (varsayılan tier)" eq "$RC" 0
 ar verdict "$TASKS/n.md" kabul --tur 1 --bulgu 2/1/1 --not "x"; check "n4 eski: verdict kabul --tur --bulgu --not" eq "$RC" 0
 check "n5 eski kullanım not'u: x;yol=orkestra" eq "$(awk -F'\t' '$2=="verdict" && $6=="n.md"{print $25}' "$PULSE" | tail -n 1)" "x;yol=orkestra"
 ar run bilinmeyen-tier "$TASKS/n.md"; check "n6 geçersiz tier hâlâ exit 2" eq "$RC" 2
-ar run flash-low "$TASKS/yok.md"; check "n7 olmayan görev dosyası hâlâ exit 2" eq "$RC" 2
+ar run hydrogen-low "$TASKS/yok.md"; check "n7 olmayan görev dosyası hâlâ exit 2" eq "$RC" 2
 ar which; check "n8 which çalışır" eq "$RC" 0
+ar run argon-high "$TASKS/n.md"; check "n9 kaldırılan argon-high → exit 2 + yönlendirme" eq "$RC$(has "$ERR" 'kaldırıldı' && has "$ERR" 'Yerine: carbon-high' && echo ok)" 2ok
+ar run flash-high "$TASKS/n.md"; check "n10 kaldırılan flash-high → exit 2 + yönlendirme" eq "$RC$(has "$ERR" 'kaldırıldı' && has "$ERR" 'Yerine: hydrogen-medium' && echo ok)" 2ok
+ar run flash-low "$TASKS/n.md"; check "n11 kaldırılan flash-low → exit 2 + yönlendirme" eq "$RC$(has "$ERR" 'kaldırıldı' && has "$ERR" 'Yerine: hydrogen-low' && echo ok)" 2ok
+ar run carbon-xhigh "$TASKS/n.md"; check "n12 geçersiz carbon-xhigh → exit 2 + yönlendirme" eq "$RC$(has "$ERR" 'carbon-xhigh yok' && has "$ERR" 'carbon-high ya da neon-xhigh' && echo ok)" 2ok
 
 # (o) p: JSON modu ve nabız şeması
 mk p.md "$BASE"
 fake 0 '{"response":"BULGU YOK","usage":{"input_tokens":10,"output_tokens":5,"thinking_tokens":1},"status":"SUCCESS"}'
-AGY_JSON=1 ar consult "$TASKS/p.md" flash-low
+AGY_JSON=1 ar consult "$TASKS/p.md" hydrogen-low
 check "p1 JSON modunda consult exit 0, BULGU_SAYISI=0" eq "$RC$(has "$OUT" 'BULGU_SAYISI=0' && echo ok)" 0ok
 check "p2 JSON token nabza yazıldı (10/5/1)" eq "$(awk -F'\t' '$2=="agy" && $6=="p.md"{print $19}' "$PULSE" | tail -n 1)" "10/5/1"
 check "p3 arşivde .out.json var" eq "$(ls "$STATE/runs/p"/*.out.json 2>/dev/null | wc -l | tr -d '[:space:]')" 1
@@ -704,7 +708,7 @@ check "p4 pulse.tsv tüm satırlar 25 sütun" eq "$(awk -F'\t' 'NF!=25' "$PULSE"
 
 # (q) yardımcılar ve eşzamanlı attempts.tsv
 S2="$T/durum ç 2"; mkdir -p "$S2"; mk q1.md "$BASE"; mk q2.md "$BASE"; fake 0 "ok"; QP=()
-for t in q1 q2; do ( cd "$REPO" && FAKE_SLEEP=1 ORCH_STATE_DIR="$S2" bash "$AGY_RUN" run --worktree flash-low "$TASKS/$t.md" >/dev/null 2>&1 ) & QP+=("$!"); done
+for t in q1 q2; do ( cd "$REPO" && FAKE_SLEEP=1 ORCH_STATE_DIR="$S2" bash "$AGY_RUN" run --worktree hydrogen-low "$TASKS/$t.md" >/dev/null 2>&1 ) & QP+=("$!"); done
 wait "${QP[@]}" 2>/dev/null
 check "q1 paralel --worktree run: attempts.tsv'de tek başlık" eq "$(grep -c '^ts' "$S2/attempts.tsv" 2>/dev/null)" 1
 check "q1b paralel --worktree run: iki veri satırı da var" eq "$(grep -c -E 'q[12]\.md' "$S2/attempts.tsv" 2>/dev/null)" 2
@@ -714,7 +718,7 @@ check "q3 sha_of var olan dosyada sha256sum ile aynı" eq "$( eval "$(grep -m1 '
 check "q4 winpath dosya verilince dizini çevirip adı ekler" eq "$( eval "$(fnsrc winpath)"; winpath "$TASKS/a.md" )" "$(cd "$TASKS" && pwd -W)/a.md"
 check "q5 winpath CDPATH tanımlıyken tek satır yazar" eq "$( eval "$(fnsrc winpath)"; cd "$REPO/.claude/tasks" && CDPATH="$REPO/.claude/tasks:/" winpath "görev dosyaları ç" | wc -l | tr -d '[:space:]' )" 1
 check "q6 winpath olmayan yolda boş + hata kodu" eq "$( eval "$(fnsrc winpath)"; o="$(winpath "$T/olmayan dizin")"; echo "[$o]$?" )" "[]1"
-check "q7 attempts_append boş sha'yı yazmaz ve stderr'e uyarır" eq "$( ATTEMPTS="$T/att.tsv"; eval "$(fnsrc attempts_append)"; w="$(attempts_append p "" flash-low run 0 2>&1 >/dev/null | grep -c UYARI)"; echo "$w $([ ! -s "$T/att.tsv" ] && echo bos)" )" "1 bos"
+check "q7 attempts_append boş sha'yı yazmaz ve stderr'e uyarır" eq "$( ATTEMPTS="$T/att.tsv"; eval "$(fnsrc attempts_append)"; w="$(attempts_append p "" hydrogen-low run 0 2>&1 >/dev/null | grep -c UYARI)"; echo "$w $([ ! -s "$T/att.tsv" ] && echo bos)" )" "1 bos"
 check "q8 attempts_append tekrarlı çağrıda tek başlık, her çağrıda bir satır" eq "$( ATTEMPTS="$T/att2.tsv"; eval "$(fnsrc attempts_append)"; attempts_append p abc t run 0; attempts_append p abd t run 1; echo "$(grep -c '^ts' "$ATTEMPTS") $(grep -c -E '^[0-9]+' "$ATTEMPTS")" )" "1 2"
 
 # (r) yazma hedefi koruması (guard_write_target: attach-diff, split-plan, install-hooks)
