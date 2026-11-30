@@ -26,8 +26,10 @@ hasnt() { ! printf '%s' "$1" | grep -qF -- "$2"; }
 eq() { [ "$1" = "$2" ]; }
 
 T="$(mktemp -d)" || { echo "mktemp başarısız"; exit 1; }
+AT_EXISTED=0; [ -d /tmp/agy-tasks ] && AT_EXISTED=1
+AT_SUB="/tmp/agy-tasks/test-guard-$$"; AT_EVIL="/tmp/agy-tasks-evil-$$"
 BGPIDS=()
-cleanup() { local p; for p in ${BGPIDS[@]+"${BGPIDS[@]}"}; do kill "$p" 2>/dev/null; done; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"; }
+cleanup() { local p; for p in ${BGPIDS[@]+"${BGPIDS[@]}"}; do kill "$p" 2>/dev/null; done; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T" "$AT_SUB" "$AT_EVIL"; [ "$AT_EXISTED" -eq 1 ] || rmdir /tmp/agy-tasks 2>/dev/null; }
 trap 'exit 130' INT; trap 'exit 143' TERM; trap cleanup EXIT
 
 REPO="$T/proje ç"; TASKS="$T/görev dosyaları ç"; STATE="$T/durum ç"
@@ -256,42 +258,43 @@ mk e3.md "$BASE"; ar consult "$TASKS/e3.md" argon-high
 check "e4 review olmayan consult etkilenmez (başlıksız bile exit 0)" eq "$RC" 0
 
 # (f) attach-diff
-mkdir -p "$T/fark ç"
-printf '%s\n' 'KONTROL LİSTESİ: x' 'BAĞLAM: y' 'HEDEF: z' > "$TASKS/f.md"
+FTASKS="$REPO/.claude/tasks/görev ç"
+mkdir -p "$FTASKS" "$T/fark ç"
+printf '%s\n' 'KONTROL LİSTESİ: x' 'BAĞLAM: y' 'HEDEF: z' > "$FTASKS/f.md"
 printf '%s\n' 'diff --git a/x b/x' '+yeni satır' > "$T/fark ç/f.diff"
-OLD_SZ="$(wc -c < "$TASKS/f.md" | tr -d '[:space:]')"; OLD_SHA="$(sha256sum < "$TASKS/f.md" | cut -d' ' -f1)"
-cp "$TASKS/f.md" "$TASKS/fro.md"
-ar attach-diff "$TASKS/f.md" "$T/fark ç/f.diff"
+OLD_SZ="$(wc -c < "$FTASKS/f.md" | tr -d '[:space:]')"; OLD_SHA="$(sha256sum < "$FTASKS/f.md" | cut -d' ' -f1)"
+cp "$FTASKS/f.md" "$FTASKS/fro.md"
+ar attach-diff "$FTASKS/f.md" "$T/fark ç/f.diff"
 check "f1 attach-diff exit 0" eq "$RC" 0
-check "f2 başlık/ilk bayt dizisi korunur" eq "$(head -c "$OLD_SZ" "$TASKS/f.md" | sha256sum | cut -d' ' -f1)" "$OLD_SHA"
-check "f3 ## DIFF + diff eklendi" eq "$(grep -c -E '^## DIFF$|^\+yeni satır$' "$TASKS/f.md")" 2
-check "f4 KONTROL LİSTESİ/BAĞLAM hâlâ var" eq "$(grep -c -E '^KONTROL LİSTESİ:|^BAĞLAM:' "$TASKS/f.md")" 2
+check "f2 başlık/ilk bayt dizisi korunur" eq "$(head -c "$OLD_SZ" "$FTASKS/f.md" | sha256sum | cut -d' ' -f1)" "$OLD_SHA"
+check "f3 ## DIFF + diff eklendi" eq "$(grep -c -E '^## DIFF$|^\+yeni satır$' "$FTASKS/f.md")" 2
+check "f4 KONTROL LİSTESİ/BAĞLAM hâlâ var" eq "$(grep -c -E '^KONTROL LİSTESİ:|^BAĞLAM:' "$FTASKS/f.md")" 2
 head -c 30000 /dev/zero | tr '\0' 'a' > "$T/fark ç/big.diff"
-SHA2="$(sha256sum < "$TASKS/f.md" | cut -d' ' -f1)"
-ar attach-diff "$TASKS/f.md" "$T/fark ç/big.diff"
+SHA2="$(sha256sum < "$FTASKS/f.md" | cut -d' ' -f1)"
+ar attach-diff "$FTASKS/f.md" "$T/fark ç/big.diff"
 check "f5 büyük diff → exit 2" eq "$RC" 2
-check "f6 büyük diffte dosya değişmedi" eq "$(sha256sum < "$TASKS/f.md" | cut -d' ' -f1)" "$SHA2"
-chmod a-w "$TASKS/fro.md"; ROSHA="$(sha256sum < "$TASKS/fro.md" | cut -d' ' -f1)"
-ar attach-diff "$TASKS/fro.md" "$T/fark ç/f.diff"
+check "f6 büyük diffte dosya değişmedi" eq "$(sha256sum < "$FTASKS/f.md" | cut -d' ' -f1)" "$SHA2"
+chmod a-w "$FTASKS/fro.md"; ROSHA="$(sha256sum < "$FTASKS/fro.md" | cut -d' ' -f1)"
+ar attach-diff "$FTASKS/fro.md" "$T/fark ç/f.diff"
 check "f7 yazılamayan görev dosyasına ekleme başarısız → exit 1" eq "$RC" 1
 check "f7b hata mesajı: eklenemedi" has "$ERR" "eklenemedi"
-check "f7c salt-okunur dosya değişmedi" eq "$(sha256sum < "$TASKS/fro.md" | cut -d' ' -f1)" "$ROSHA"
-chmod u+w "$TASKS/fro.md"
+check "f7c salt-okunur dosya değişmedi" eq "$(sha256sum < "$FTASKS/fro.md" | cut -d' ' -f1)" "$ROSHA"
+chmod u+w "$FTASKS/fro.md"
 # f8-f13: attach-diff varsayılan 15 KB (15360) sınırı; AGY_DIFF_BUYUK=1 → 28000
-printf '%s\n' 'KONTROL LİSTESİ: x' 'BAĞLAM: y' 'HEDEF: z' > "$TASKS/f15a.md"; cp "$TASKS/f15a.md" "$TASKS/f15b.md"; cp "$TASKS/f15a.md" "$TASKS/f15c.md"; cp "$TASKS/f15a.md" "$TASKS/f15d.md"
-F15_OLD="$(wc -c < "$TASKS/f15a.md" | tr -d '[:space:]')"; F15_N=$(( 15360 - F15_OLD - 9 ))   # 9 = "\n## DIFF\n"
+printf '%s\n' 'KONTROL LİSTESİ: x' 'BAĞLAM: y' 'HEDEF: z' > "$FTASKS/f15a.md"; cp "$FTASKS/f15a.md" "$FTASKS/f15b.md"; cp "$FTASKS/f15a.md" "$FTASKS/f15c.md"; cp "$FTASKS/f15a.md" "$FTASKS/f15d.md"
+F15_OLD="$(wc -c < "$FTASKS/f15a.md" | tr -d '[:space:]')"; F15_N=$(( 15360 - F15_OLD - 9 ))   # 9 = "\n## DIFF\n"
 head -c "$F15_N" /dev/zero | tr '\0' 'a' > "$T/fark ç/s15ok.diff"; head -c $(( F15_N + 1 )) /dev/zero | tr '\0' 'a' > "$T/fark ç/s15big.diff"
-ar attach-diff "$TASKS/f15a.md" "$T/fark ç/s15ok.diff"
+ar attach-diff "$FTASKS/f15a.md" "$T/fark ç/s15ok.diff"
 check "f8 attach-diff tam 15360 bayt → exit 0" eq "$RC" 0
-check "f8b sonuç dosya 15360 bayt" eq "$(wc -c < "$TASKS/f15a.md" | tr -d '[:space:]')" 15360
-ar attach-diff "$TASKS/f15b.md" "$T/fark ç/s15big.diff"
+check "f8b sonuç dosya 15360 bayt" eq "$(wc -c < "$FTASKS/f15a.md" | tr -d '[:space:]')" 15360
+ar attach-diff "$FTASKS/f15b.md" "$T/fark ç/s15big.diff"
 check "f9 attach-diff 15361 bayt → exit 2" eq "$RC" 2
 check "f9b mesaj 15360 sınırı + modül başına böl" has "$ERR" "> 15360"
 check "f9c mesaj AGY_DIFF_BUYUK istisnası" has "$ERR" "AGY_DIFF_BUYUK"
 head -c 20000 /dev/zero | tr '\0' 'a' > "$T/fark ç/s20k.diff"
-AGY_DIFF_BUYUK=1 ar attach-diff "$TASKS/f15c.md" "$T/fark ç/s20k.diff"
+AGY_DIFF_BUYUK=1 ar attach-diff "$FTASKS/f15c.md" "$T/fark ç/s20k.diff"
 check "f10 AGY_DIFF_BUYUK=1 ile 20000 baytlık diff → exit 0" eq "$RC" 0
-AGY_DIFF_BUYUK=1 ar attach-diff "$TASKS/f15d.md" "$T/fark ç/big.diff"
+AGY_DIFF_BUYUK=1 ar attach-diff "$FTASKS/f15d.md" "$T/fark ç/big.diff"
 check "f11 AGY_DIFF_BUYUK=1 ile 30000 baytlık diff yine → exit 2" eq "$RC" 2
 
 # f12-f14: review consult varsayılan 600 sn (FAKE_RC=124 → "ZAMAN AŞIMI (<n>s)" mesajı; gerçek bekleme yok)
@@ -529,7 +532,7 @@ ar pending --dalga DS2
 check "k7 aynı saniye: verdict'ten SONRAKİ yeni run → bekliyor (VERDICTSIZ=1)" eq "$LAST" "VERDICTSIZ=1"
 
 # (l) split-plan
-PD="$T/plan ç"; mkdir -p "$PD"
+PD="$REPO/.claude/tasks/plan ç"; mkdir -p "$PD"
 mkplan_block() { # $1=id $2=stil(bold|plain|multi) $3=referans $4=eşleme
   local id="$1" st="$2"
   echo "### $id Başlık"
@@ -713,6 +716,69 @@ check "q5 winpath CDPATH tanımlıyken tek satır yazar" eq "$( eval "$(fnsrc wi
 check "q6 winpath olmayan yolda boş + hata kodu" eq "$( eval "$(fnsrc winpath)"; o="$(winpath "$T/olmayan dizin")"; echo "[$o]$?" )" "[]1"
 check "q7 attempts_append boş sha'yı yazmaz ve stderr'e uyarır" eq "$( ATTEMPTS="$T/att.tsv"; eval "$(fnsrc attempts_append)"; w="$(attempts_append p "" flash-low run 0 2>&1 >/dev/null | grep -c UYARI)"; echo "$w $([ ! -s "$T/att.tsv" ] && echo bos)" )" "1 bos"
 check "q8 attempts_append tekrarlı çağrıda tek başlık, her çağrıda bir satır" eq "$( ATTEMPTS="$T/att2.tsv"; eval "$(fnsrc attempts_append)"; attempts_append p abc t run 0; attempts_append p abd t run 1; echo "$(grep -c '^ts' "$ATTEMPTS") $(grep -c -E '^[0-9]+' "$ATTEMPTS")" )" "1 2"
+
+# (r) yazma hedefi koruması (guard_write_target: attach-diff, split-plan, install-hooks)
+mkdir -p "$AT_SUB/alt ç" "$AT_EVIL" "$REPO/.claude/tasks-evil" "$T/ev ç" "$T/dis plan ç"
+printf '%s\n' 'HEDEF: izinli .claude/tasks' > "$FTASKS/r1.md"
+ar attach-diff "$FTASKS/r1.md" "$T/fark ç/f.diff"
+check "r1 attach-diff .claude/tasks altında geçer (exit 0)" eq "$RC$(grep -c '^## DIFF$' "$FTASKS/r1.md")" 01
+printf '%s\n' 'HEDEF: izinli /tmp/agy-tasks' > "$AT_SUB/alt ç/r2.md"
+ar attach-diff "$AT_SUB/alt ç/r2.md" "$T/fark ç/f.diff"
+check "r2 attach-diff /tmp/agy-tasks altında geçer (exit 0)" eq "$RC$(grep -c '^## DIFF$' "$AT_SUB/alt ç/r2.md")" 01
+FAKE_HOME="$T/ev ç"
+printf 'export PATH=/usr/bin\n' > "$FAKE_HOME/.bashrc"
+BH_SHA="$(sha256sum < "$FAKE_HOME/.bashrc" | cut -d' ' -f1)"
+HOME="$FAKE_HOME" ar attach-diff "$FAKE_HOME/.bashrc" "$T/fark ç/f.diff"
+check "r3 attach-diff geçici HOME/.bashrc hedefine reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+check "r3b geçici HOME/.bashrc değişmedi" eq "$(sha256sum < "$FAKE_HOME/.bashrc" | cut -d' ' -f1)" "$BH_SHA"
+printf 'gizli not\n' > "$FAKE_HOME/notlar.md"
+NM_SHA="$(sha256sum < "$FAKE_HOME/notlar.md" | cut -d' ' -f1)"
+HOME="$FAKE_HOME" ar attach-diff "$FAKE_HOME/notlar.md" "$T/fark ç/f.diff"
+check "r3c attach-diff geçici HOME altındaki .md dosyasına da reddedilir" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)$(eq "$(sha256sum < "$FAKE_HOME/notlar.md" | cut -d' ' -f1)" "$NM_SHA" && echo ok)" 2okok
+printf 'kacis\n' > "$REPO/.claude/kacis.md"
+KC_SHA="$(sha256sum < "$REPO/.claude/kacis.md" | cut -d' ' -f1)"
+ar attach-diff "$REPO/.claude/tasks/../kacis.md" "$T/fark ç/f.diff"
+check "r4 attach-diff ../ ile kaçış reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+check "r4b ../ kaçış hedefi dosya değişmedi" eq "$(sha256sum < "$REPO/.claude/kacis.md" | cut -d' ' -f1)" "$KC_SHA"
+ar attach-diff "$AT_SUB/../../kacis-tmp-$$.md" "$T/fark ç/f.diff"
+check "r4c attach-diff /tmp/agy-tasks üzerinden ../ kaçışı reddedilir" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+printf 'kardes\n' > "$AT_EVIL/evil.md"
+EV_SHA="$(sha256sum < "$AT_EVIL/evil.md" | cut -d' ' -f1)"
+ar attach-diff "$AT_EVIL/evil.md" "$T/fark ç/f.diff"
+check "r5 agy-tasks-evil kardeş klasörü reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+check "r5b agy-tasks-evil altındaki dosya değişmedi" eq "$(sha256sum < "$AT_EVIL/evil.md" | cut -d' ' -f1)" "$EV_SHA"
+printf 'kardes2\n' > "$REPO/.claude/tasks-evil/evil.md"
+ar attach-diff "$REPO/.claude/tasks-evil/evil.md" "$T/fark ç/f.diff"
+check "r5c .claude/tasks-evil kardeş klasörü reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+printf 'metin\n' > "$FTASKS/hedef.txt"
+TX_SHA="$(sha256sum < "$FTASKS/hedef.txt" | cut -d' ' -f1)"
+ar attach-diff "$FTASKS/hedef.txt" "$T/fark ç/f.diff"
+check "r6 .md olmayan hedef (izinli klasörde bile) reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+check "r6b .md olmayan hedef dosya değişmedi" eq "$(sha256sum < "$FTASKS/hedef.txt" | cut -d' ' -f1)" "$TX_SHA"
+cp "$PD/ornek-plan.md" "$AT_SUB/ornek-plan.md"; cp "$PD/brief.md" "$AT_SUB/brief.md"
+ar split-plan "$AT_SUB/ornek-plan.md" --brief "$AT_SUB/brief.md" --out "$AT_SUB/cikti ç"
+check "r7 split-plan /tmp/agy-tasks izinli klasöründe çalışır (exit 0)" eq "$RC$(ls "$AT_SUB/cikti ç"/ornek-T1.md "$AT_SUB/cikti ç"/ornek-T2.md 2>/dev/null | wc -l | tr -d '[:space:]')" 02
+cp "$PD/ornek-plan.md" "$T/dis plan ç/ornek-plan.md"; cp "$PD/brief.md" "$T/dis plan ç/brief.md"
+ar split-plan "$T/dis plan ç/ornek-plan.md" --out "$FTASKS/sp-out1"
+check "r8 split-plan izinli klasör dışındaki plan reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)$([ ! -e "$FTASKS/sp-out1" ] && echo ok)" 2okok
+ar split-plan "$PD/ornek-plan.md" --brief "$T/dis plan ç/brief.md" --out "$FTASKS/sp-out2"
+check "r8b split-plan izinli klasör dışındaki --brief reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)$([ ! -e "$FTASKS/sp-out2" ] && echo ok)" 2okok
+ar split-plan "$PD/ornek-plan.md" --brief "$PD/brief.md" --out "$T/dis-cikti"
+check "r8c split-plan izinli klasör dışındaki --out reddedilir ve klasör açılmaz (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)$([ ! -e "$T/dis-cikti" ] && echo ok)" 2okok
+cp "$PD/ornek-plan.md" "$FTASKS/ornek-plan.txt"
+ar split-plan "$FTASKS/ornek-plan.txt" --out "$FTASKS/sp-out3"
+check "r8d split-plan .md olmayan plan reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+R9="$T/repo ç guard"; mkdir -p "$R9/docs"; git -C "$R9" init -q 2>/dev/null; echo a > "$R9/AGENTS.md"; echo b > "$R9/docs/AI_WORKFLOW.md"
+ar install-hooks "$R9"
+check "r9 install-hooks geçici depoda .git/hooks/commit-msg oluşturur (exit 0)" eq "$RC$(test -f "$R9/.git/hooks/commit-msg" && echo ok)" 0ok
+R10="$T/repo ç sym"; mkdir -p "$R10" "$T/dis-hooks"; git -C "$R10" init -q 2>/dev/null; rm -rf "$R10/.git/hooks"
+TW="$(cd "$T" && { pwd -W 2>/dev/null || pwd; })"
+if node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], "junction")' "$TW/dis-hooks" "$TW/repo ç sym/.git/hooks" 2>/dev/null; then
+  ar install-hooks "$R10" --force
+  check "r10 install-hooks symlink/junction hooks klasörünü reddeder (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+  check "r10b symlink hedefine commit-msg yazılmadı" test ! -e "$T/dis-hooks/commit-msg"
+  node -e 'require("fs").unlinkSync(process.argv[1])' "$TW/repo ç sym/.git/hooks" 2>/dev/null || rm -rf "$R10/.git/hooks" 2>/dev/null
+fi
 
 # gerçek nabız dosyalarına YAZILMADI
 SHA_AFTER="$(real_sha)"

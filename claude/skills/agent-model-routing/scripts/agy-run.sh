@@ -98,6 +98,7 @@ resolve_agy() {
 AGY_BIN="$(resolve_agy)"
 TIMEOUT_SECS="${AGY_TIMEOUT:-900}"
 MAX_REPLY_BYTES=3000
+TASKS_DIR="/tmp/agy-tasks"
 STATE_DIR="${ORCH_STATE_DIR:-$HOME/.claude/orchestra}"
 LOG="$STATE_DIR/usage-log.tsv"
 USAGE_CACHE="$STATE_DIR/agy-usage.txt"
@@ -187,6 +188,150 @@ winpath() {
 }
 # Görev dosyasının kanonik yolu (mutlak, `/` ayraçlı); dosya değilse boş + exit 1.
 canon_file() { [ -f "${1//\\//}" ] || return 1; winpath "$1"; }
+# MSYS sanal yollarını (/tmp, /c/...) sembolik bağları çözmeden ve hedef yokken de yerel OS yoluna çevirir.
+hostpath() {
+  [ -n "${1:-}" ] || return 1
+  if command -v cygpath >/dev/null 2>&1; then cygpath -w -- "$1" 2>/dev/null
+  else printf '%s\n' "$1"; fi
+}
+# Dosya yazan alt komutlar (attach-diff, split-plan, install-hooks) için izinli hedef denetimi.
+# $1=hedef yol, $2=md|file|dir|hooks, $3=hooks klasörü (yalnız hooks modunda).
+guard_write_target() {
+  local gw_raw="${1:-}" gw_mode="${2:-md}" gw_hooks="${3:-}"
+  [ -n "$gw_raw" ] || die "izinli klasör dışına yazma reddedildi: $gw_raw"
+  command -v node >/dev/null 2>&1 || die "node bulunamadı."
+  local gw_target gw_tp="" gw_tl="" gw_gtop="" gw_hh=""
+  gw_target="$(hostpath "$gw_raw")" || die "izinli klasör dışına yazma reddedildi: $gw_raw"
+  if [ "$gw_mode" = "hooks" ]; then
+    [ -n "$gw_hooks" ] || die "izinli klasör dışına yazma reddedildi: $gw_raw"
+    gw_hh="$(hostpath "$gw_hooks")" || die "izinli klasör dışına yazma reddedildi: $gw_raw"
+  else
+    gw_tp="$(hostpath "$(dirname -- "$TASKS_DIR")")" || gw_tp=""
+    gw_tl="$(basename -- "$TASKS_DIR")"
+    if gw_gtop="$(git rev-parse --show-toplevel 2>/dev/null)" && [ -n "$gw_gtop" ]; then
+      gw_gtop="${gw_gtop%$'\r'}"
+      gw_gtop="$(hostpath "$gw_gtop")" || gw_gtop=""
+    else
+      gw_gtop=""
+    fi
+  fi
+  node -e '
+    const fs = require("fs"), path = require("path");
+    const [mode, targetRaw, tasksParentRaw, tasksLeaf, gitTopRaw, hooksRaw] = process.argv.slice(1);
+    const isWin = process.platform === "win32";
+    const norm = p => {
+      let r = p.replace(/\\/g, "/");
+      if (isWin) r = r.replace(/^\/\/\?\/unc\//i, "//").replace(/^\/\/\?\//, "").toLowerCase();
+      if (r.length > 1 && !/^[a-z]:\/$/i.test(r)) r = r.replace(/\/+$/, "");
+      return r;
+    };
+    const cleanRaw = p => {
+      if (!p) return "";
+      let r = p.replace(/([^\\/])[\\/]+/g, "$1/");
+      while (r.length > 1 && /[\\/]/.test(r[r.length - 1]) && !/^[a-zA-Z]:[\\/]$/.test(r)) r = r.slice(0, -1);
+      return r;
+    };
+    const lstatOrNull = p => {
+      try { return fs.lstatSync(p); }
+      catch (e) { if (e && (e.code === "ENOENT" || e.code === "ENOTDIR")) return null; throw e; }
+    };
+    const canonPath = (raw, mustBeDir) => {
+      const t = cleanRaw(raw);
+      if (!t || /^[a-zA-Z]:(?![\\/])/.test(t)) return null;
+      const st = lstatOrNull(t);
+      if (st) {
+        if (st.isSymbolicLink()) return null;
+        if (mustBeDir && !st.isDirectory()) return null;
+        try { return norm(fs.realpathSync.native(t)); } catch (_) { return null; }
+      }
+      let cur = t;
+      const tail = [];
+      while (true) {
+        const idx = Math.max(cur.lastIndexOf("/"), cur.lastIndexOf("\\"));
+        let parent, base;
+        if (idx < 0) { parent = "."; base = cur; }
+        else if (idx === 0) { parent = cur[0]; base = cur.slice(1); }
+        else if (idx === 2 && /^[a-zA-Z]:[\\/]/.test(cur)) { parent = cur.slice(0, 3); base = cur.slice(3); }
+        else { parent = cur.slice(0, idx); base = cur.slice(idx + 1); }
+        if (base === ".") { cur = parent; }
+        else {
+          if (!base || base === ".." || (isWin && /[. ]$/.test(base))) return null;
+          tail.unshift(base);
+          cur = parent;
+        }
+        const pst = lstatOrNull(cur);
+        if (pst) {
+          if (!pst.isDirectory()) {
+            try { if (!fs.statSync(cur).isDirectory()) return null; } catch (_) { return null; }
+          }
+          try {
+            const realParent = norm(fs.realpathSync.native(cur));
+            const joined = tail.map(s => isWin ? s.toLowerCase() : s).join("/");
+            return joined ? realParent.replace(/\/+$/, "") + "/" + joined : realParent;
+          } catch (_) { return null; }
+        }
+        if (cur === "." || cur === "/" || /^[a-zA-Z]:[\\/]?$/.test(cur)) return null;
+      }
+    };
+    const canonAllowedRoot = (baseRaw, subParts) => {
+      if (!baseRaw) return null;
+      let curDisk;
+      try {
+        if (!fs.statSync(baseRaw).isDirectory()) return null;
+        curDisk = fs.realpathSync.native(baseRaw);
+      } catch (_) { return null; }
+      for (let i = 0; i < subParts.length; i++) {
+        const part = subParts[i];
+        if (!part) return null;
+        const expected = norm(curDisk).replace(/\/+$/, "") + "/" + (isWin ? part.toLowerCase() : part);
+        const nextDisk = path.join(curDisk, part);
+        const st = lstatOrNull(nextDisk);
+        if (!st) {
+          const rest = subParts.slice(i + 1).map(s => "/" + (isWin ? s.toLowerCase() : s)).join("");
+          return expected + rest;
+        }
+        if (st.isSymbolicLink() || !st.isDirectory()) return null;
+        try {
+          const rp = fs.realpathSync.native(nextDisk);
+          if (norm(rp) !== expected) return null;
+          curDisk = rp;
+        } catch (_) { return null; }
+      }
+      return norm(curDisk);
+    };
+    if (mode === "hooks") {
+      const canonHooks = canonPath(hooksRaw, true);
+      if (!canonHooks) process.exit(2);
+      const hTrim = cleanRaw(hooksRaw);
+      if (!lstatOrNull(hTrim)) {
+        const idx = Math.max(hTrim.lastIndexOf("/"), hTrim.lastIndexOf("\\"));
+        const hp = idx > 0 ? hTrim.slice(0, idx) : ".";
+        const hpst = lstatOrNull(hp);
+        if (hpst && hpst.isSymbolicLink()) process.exit(2);
+      }
+      const canonDst = canonPath(targetRaw, false);
+      if (!canonDst) process.exit(2);
+      const dstSt = lstatOrNull(cleanRaw(targetRaw));
+      if (dstSt && !dstSt.isFile()) process.exit(2);
+      if (canonDst !== canonHooks.replace(/\/+$/, "") + "/commit-msg") process.exit(2);
+      process.exit(0);
+    }
+    const roots = [];
+    const rTasks = canonAllowedRoot(tasksParentRaw, [tasksLeaf]);
+    if (rTasks) roots.push(rTasks);
+    const rGit = canonAllowedRoot(gitTopRaw, [".claude", "tasks"]);
+    if (rGit) roots.push(rGit);
+    if (!roots.length) process.exit(2);
+    const canon = canonPath(targetRaw, mode === "dir");
+    if (!canon) process.exit(2);
+    if (mode === "md" && (!/\.md$/i.test(cleanRaw(targetRaw)) || !/\.md$/i.test(canon))) process.exit(2);
+    const ok = mode === "dir"
+      ? roots.some(r => canon === r || canon.startsWith(r + "/"))
+      : roots.some(r => canon.startsWith(r + "/"));
+    process.exit(ok ? 0 : 2);
+  ' "$gw_mode" "$gw_target" "$gw_tp" "$gw_tl" "$gw_gtop" "$gw_hh" 2>/dev/null \
+    || die "izinli klasör dışına yazma reddedildi: $gw_raw"
+}
 sha_of() { sha256sum 2>/dev/null < "$1" | cut -d' ' -f1; }
 # Sekme/CR/LF → boşluk (TSV ve ';' ayraçlı not için tek satır).
 oneline() { local v="$1"; v="${v//$'\t'/ }"; v="${v//$'\r'/ }"; v="${v//$'\n'/ }"; printf '%s' "$v"; }
@@ -420,6 +565,7 @@ fi
 if [ "$cmd" = "attach-diff" ]; then
   adt="${1:-}"; add="${2:-}"
   [ -n "$adt" ] && [ -n "$add" ] || die "Kullanım: agy-run.sh attach-diff <görev.md> <diff-dosyası>"
+  guard_write_target "$adt" md
   [ -f "$adt" ] || die "Görev dosyası yok: $adt"
   [ -f "$add" ] || die "Diff dosyası yok: $add"
   ad_hdr=$'\n## DIFF\n'
@@ -454,18 +600,23 @@ if [ "$cmd" = "install-hooks" ]; then
   ih_src="$DIR/hooks/commit-msg"
   [ -f "$ih_src" ] || die "Kanca kaynağı yok: $ih_src"
   ih_top="$(git -C "$ih_repo" rev-parse --show-toplevel 2>/dev/null)" || die "Git deposu değil: $ih_repo"
+  ih_top="${ih_top%$'\r'}"
   # core.hooksPath ve git worktree uyumlu: kancalar dizini git'ten sorulur (ortak .git/hooks ya da yapılandırılmış yol)
   ih_hd="$(git -C "$ih_repo" rev-parse --git-path hooks 2>/dev/null)" || die "Kancalar dizini bulunamadı: $ih_repo"
+  ih_hd="${ih_hd%$'\r'}"
   [ -n "$ih_hd" ] || die "Kancalar dizini bulunamadı: $ih_repo"
   case "$ih_hd" in /*|[A-Za-z]:*) ;; *) ih_hd="$ih_repo/$ih_hd" ;; esac   # göreli yol -C dizinine göredir
+  ih_hook_name="commit-msg"
+  ih_dst="$ih_hd/$ih_hook_name"
+  guard_write_target "$ih_dst" hooks "$ih_hd"
   if [ "$ih_force" -ne 1 ] && { [ ! -f "$ih_top/AGENTS.md" ] || [ ! -f "$ih_top/docs/AI_WORKFLOW.md" ]; }; then
     die "Şablon projesi değil (kökte AGENTS.md ve docs/AI_WORKFLOW.md yok): kanca kurulmadı. Yine de kurmak için --force."
   fi
-  ih_dst="$ih_hd/commit-msg"
   if [ -f "$ih_dst" ] && ! grep -q '# orkestra-commit-msg' "$ih_dst"; then
     die "Var olan commit-msg kancası orkestra işaretini taşımıyor; üzerine yazılmadı: $ih_dst"
   fi
   mkdir -p "$ih_hd" || die "Kancalar dizini oluşturulamadı: $ih_hd"
+  guard_write_target "$ih_dst" hooks "$ih_hd"
   cp -f "$ih_src" "$ih_dst" || die "Kanca kopyalanamadı: $ih_dst"
   chmod +x "$ih_dst" 2>/dev/null || echo "UYARI: kanca çalıştırılabilir yapılamadı (chmod): $ih_dst" >&2
   echo "== commit-msg kancası kuruldu: $ih_dst"
@@ -482,12 +633,18 @@ if [ "$cmd" = "split-plan" ]; then
     case "$1" in --brief) sp_brief="$2" ;; --out) sp_out="$2" ;; *) die "$spusage" ;; esac
     shift 2
   done
+  command -v node >/dev/null 2>&1 || die "node bulunamadı (split-plan node ister)."
+  sp_out_check="$sp_out"
+  [ -n "$sp_out_check" ] || sp_out_check="$(dirname -- "$sp_plan")"
+  guard_write_target "$sp_plan" md
+  [ "$sp_brief" = "-" ] || guard_write_target "$sp_brief" file
+  guard_write_target "$sp_out_check" dir
   [ -f "$sp_plan" ] || die "Plan dosyası yok: $sp_plan"
   [ "$sp_brief" = "-" ] || [ -f "$sp_brief" ] || die "Brief dosyası yok: $sp_brief"
-  command -v node >/dev/null 2>&1 || die "node bulunamadı (split-plan node ister)."
   sp_plan="$(winpath "$sp_plan")" || die "Plan yolu çözülemedi: $sp_plan"
   [ "$sp_brief" = "-" ] || sp_brief="$(winpath "$sp_brief")" || die "Brief yolu çözülemedi: $sp_brief"
   if [ -z "$sp_out" ]; then sp_out="$(dirname "$sp_plan")"; else mkdir -p "$sp_out" || die "Çıktı dizini açılamadı: $sp_out"; sp_out="$(winpath "$sp_out")"; fi
+  guard_write_target "$sp_out" dir
   sp_js="$(mktemp)" || die "geçici dosya açılamadı"
   cat > "$sp_js" <<'JSEOF'
 const fs = require("fs"), path = require("path"), os = require("os");
@@ -617,6 +774,18 @@ if (briefF !== "-") {
 if (briefNote) console.log(briefNote);
 if (errs.length) { errs.forEach(e => console.log("HATA: " + e)); console.log("PLAN_GECERLI=0"); process.exit(1); }
 const base = path.basename(planF).replace(/-plan\.md$/i, "").replace(/\.md$/i, "");
+if (!base || base === "." || base === "..") { console.error("HATA: izinli klasör dışına yazma reddedildi: " + planF); process.exit(2); }
+for (const p of parsed) {
+  const file = path.join(outDir, `${base}-${p.id}.md`);
+  if (!/\.md$/i.test(file) || path.dirname(path.resolve(file)) !== path.resolve(outDir)) {
+    console.error("HATA: izinli klasör dışına yazma reddedildi: " + file); process.exit(2);
+  }
+  try {
+    if (fs.lstatSync(file).isSymbolicLink()) {
+      console.error("HATA: izinli klasör dışına yazma reddedildi: " + file); process.exit(2);
+    }
+  } catch (e) { if (e.code !== "ENOENT") throw e; }
+}
 let count = 0;
 for (const p of parsed) {
   const out = [];
