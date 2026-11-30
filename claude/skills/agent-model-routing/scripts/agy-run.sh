@@ -369,7 +369,14 @@ guard_sidecar_symlinks() {
 # git status --porcelain -z çıktısını tek satır, kaçışsız UTF-8 envanter satırlarına çevirir (yeniden adlandırmada: XY eski -> yeni).
 # Satır sonu (\r/\n) veya sekme (\t) içeren dosya adları envantere yazılmaz; stderr uyarısıyla atlanır.
 git_porcelain_inv() {
-  git -c core.quotepath=false status --porcelain -z -- . ':(exclude).claude' | node -e '
+  local tmp rc=0
+  tmp="$(mktemp)" || return 1
+  git -c core.quotepath=false status --porcelain -z -- . ':(exclude).claude' > "$tmp" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    rm -f -- "$tmp"
+    return "$rc"
+  fi
+  node -e '
     const fs = require("fs");
     const buf = fs.readFileSync(0);
     const parts = [];
@@ -415,7 +422,9 @@ git_porcelain_inv() {
       }
     }
     if (out.length) process.stdout.write(out.join("\n") + "\n");
-  '
+  ' < "$tmp" || rc=$?
+  rm -f -- "$tmp"
+  return "$rc"
 }
 sha_of() { sha256sum 2>/dev/null < "$1" | cut -d' ' -f1; }
 # Sekme/CR/LF → boşluk (TSV ve ';' ayraçlı not için tek satır).
@@ -969,12 +978,12 @@ if [ "$cmd" = "rollback" ]; then
     [ -n "$p" ] || die "envanterde geçersiz yol: $raw_line"
     [ -n "${p// /}" ] || die "envanterde geçersiz yol: $raw_line"
     case "$p" in
-      *$'\r'*|*$'\n'*|*$'\t'*|/*|*\\*|*:*|*//*) die "envanterde geçersiz yol: $raw_line" ;;
+      *$'\r'*|*$'\n'*|*$'\t'*|/*|*\\*|*:*|*//*|*/|*\**|*\?*|*\[*) die "envanterde geçersiz yol: $raw_line" ;;
     esac
     if [[ "$p" =~ ^[A-Za-z]: ]]; then
       die "envanterde geçersiz yol: $raw_line"
     fi
-    rest="${p%/}"
+    rest="$p"
     [ -n "$rest" ] || die "envanterde geçersiz yol: $raw_line"
     while :; do
       case "$rest" in
@@ -1039,23 +1048,24 @@ if [ "$cmd" = "rollback" ]; then
     rb_parse_inv <<< "$inv"
   fi
   [ "${#rb_files[@]}" -gt 0 ] || { echo "== Geri alınacak değişiklik yok."; exit 0; }
-  echo "== Geri alınacak dosyalar (yalnızca bu görevinkiler; diğer değişiklikler korunur):"
-  printf '%s\n' "${rb_raw_lines[@]}"
-  [ "$yes" = "--yes" ] || { echo "== KURU ÇALIŞMA. Uygulamak için: rollback <görev> --yes"; exit 0; }
-  rb_root="$(hostpath "${root%$'\r'}")" || rb_root="${root%$'\r'}"
+  rb_skip=()
+  rb_tmp="$(mktemp)" || die "geçici dosya açılamadı."
+  rb_has_check=0
   for (( rb_i=0; rb_i<${#rb_files[@]}; rb_i++ )); do
-    st="${rb_sts[$rb_i]}"; f="${rb_files[$rb_i]}"
-    case "$f" in *' -> '*) echo "ATLANDI (güvensiz/yeniden adlandırma; elle bak): $f"; continue ;; esac
-    if [ -L "${f%/}" ]; then
-      echo "UYARI: symlink hedef atlandı: $f" >&2
-      continue
-    fi
+    rb_skip+=("0")
+    case "${rb_files[$rb_i]}" in
+      *' -> '*) continue ;;
+    esac
+    printf '%s\0%s\0' "$rb_i" "${rb_files[$rb_i]}" >> "$rb_tmp"
+    rb_has_check=1
+  done
+  if [ "$rb_has_check" -eq 1 ]; then
+    rb_root="$(hostpath "${root%$'\r'}")" || rb_root="${root%$'\r'}"
     rb_rc=0
-    RB_ROOT="$rb_root" RB_REL="$f" node -e '
+    rb_val_out="$(RB_ROOT="$rb_root" node -e '
       const fs = require("fs"), path = require("path");
       const rootRaw = process.env.RB_ROOT || "";
-      const relRaw = process.env.RB_REL || "";
-      if (!rootRaw || !relRaw) process.exit(2);
+      if (!rootRaw) process.exit(2);
       const isWin = process.platform === "win32";
       const norm = p => {
         let r = p.replace(/\\/g, "/");
@@ -1067,12 +1077,6 @@ if [ "$cmd" = "rollback" ]; then
         const s = p.replace(/^[a-zA-Z]:(?=[\\/])/, "");
         return s.includes(":") || s.includes("\uf03a");
       };
-      if (relRaw.includes("\\") || relRaw.includes("\0") || relRaw.includes(":") || relRaw.includes("\uf03a") || /[\r\n\t]/.test(relRaw)) process.exit(2);
-      const relTrim = relRaw.replace(/\/$/, "");
-      if (!relTrim || relRaw.startsWith("/") || /^[a-zA-Z]:/.test(relRaw)) process.exit(2);
-      const parts = relTrim.split("/");
-      if (parts.some(p => !p || p === "." || p === ".." || (isWin && /[. ]$/.test(p)))) process.exit(2);
-      if (parts.some(p => { let t = p.toLowerCase(); while (t.endsWith(".") || t.endsWith(" ")) t = t.slice(0, -1); return t === ".git"; })) process.exit(2);
       let canonRootDisk, canonRoot;
       try {
         if (!fs.statSync(rootRaw).isDirectory()) process.exit(2);
@@ -1090,51 +1094,115 @@ if [ "$cmd" = "rollback" ]; then
         const sub = canon.slice(rootBase.length + 1);
         return Boolean(sub) && sub !== ".git" && !sub.startsWith(".git/");
       };
-      let curDisk = canonRootDisk;
-      for (let i = 0; i < parts.length; i++) {
-        const seg = parts[i];
-        const nextDisk = path.join(curDisk, seg);
-        const st = lstatOrNull(nextDisk);
-        const isLast = i === parts.length - 1;
-        if (!st) {
-          try {
-            const realBase = norm(fs.realpathSync.native(curDisk));
-            const tail = parts.slice(i).map(s => isWin ? s.toLowerCase() : s).join("/");
-            const full = realBase.replace(/\/+$/, "") + "/" + tail;
-            process.exit(isUnderRepo(full) ? 0 : 2);
-          } catch (_) { process.exit(2); }
+      const fail = (kind, idx, code) => {
+        process.stdout.write(kind + " " + idx + "\n");
+        process.exit(code);
+      };
+      const buf = fs.readFileSync(0);
+      const partsBuf = [];
+      let start = 0;
+      for (let i = 0; i < buf.length; i++) {
+        if (buf[i] === 0) { partsBuf.push(buf.subarray(start, i)); start = i + 1; }
+      }
+      if (partsBuf.length % 2 !== 0) process.exit(2);
+      for (let k = 0; k < partsBuf.length; k += 2) {
+        const idx = partsBuf[k].toString("utf8");
+        const relRaw = partsBuf[k + 1].toString("utf8");
+        if (!relRaw || relRaw.includes("\\") || relRaw.includes("\0") || relRaw.includes(":") || relRaw.includes("\uf03a") || /[\r\n\t]/.test(relRaw) || /[*?\[]/.test(relRaw) || relRaw.endsWith("/") || relRaw.startsWith("/") || /^[a-zA-Z]:/.test(relRaw)) {
+          fail("INVALID", idx, 11);
         }
-        if (st.isSymbolicLink()) process.exit(isLast ? 10 : 2);
-        const expected = norm(curDisk).replace(/\/+$/, "") + "/" + (isWin ? seg.toLowerCase() : seg);
-        if (!isLast) {
-          if (!st.isDirectory()) process.exit(2);
-          try {
-            const rp = fs.realpathSync.native(nextDisk);
-            if (norm(rp) !== expected) process.exit(2);
-            curDisk = rp;
-          } catch (_) { process.exit(2); }
-        } else {
-          try {
-            const realTarget = norm(fs.realpathSync.native(nextDisk));
-            if (realTarget !== expected) process.exit(2);
-            process.exit(isUnderRepo(realTarget) ? 0 : 2);
-          } catch (_) { process.exit(2); }
+        const parts = relRaw.split("/");
+        if (parts.some(p => !p || p === "." || p === ".." || (isWin && /[. ]$/.test(p)))) fail("INVALID", idx, 11);
+        if (parts.some(p => { let t = p.toLowerCase(); while (t.endsWith(".") || t.endsWith(" ")) t = t.slice(0, -1); return t === ".git"; })) fail("INVALID", idx, 11);
+        let curDisk = canonRootDisk;
+        for (let i = 0; i < parts.length; i++) {
+          const seg = parts[i];
+          const nextDisk = path.join(curDisk, seg);
+          const st = lstatOrNull(nextDisk);
+          const isLast = i === parts.length - 1;
+          if (!st) {
+            try {
+              const realBase = norm(fs.realpathSync.native(curDisk));
+              const tail = parts.slice(i).map(s => isWin ? s.toLowerCase() : s).join("/");
+              const full = realBase.replace(/\/+$/, "") + "/" + tail;
+              if (!isUnderRepo(full)) fail("UNSAFE", idx, 2);
+              break;
+            } catch (_) { fail("UNSAFE", idx, 2); }
+          }
+          if (st.isSymbolicLink()) {
+            if (isLast) { process.stdout.write("SKIP " + idx + "\n"); break; }
+            fail("UNSAFE", idx, 2);
+          }
+          const expected = norm(curDisk).replace(/\/+$/, "") + "/" + (isWin ? seg.toLowerCase() : seg);
+          if (!isLast) {
+            if (!st.isDirectory()) fail("UNSAFE", idx, 2);
+            try {
+              const rp = fs.realpathSync.native(nextDisk);
+              if (norm(rp) !== expected) fail("UNSAFE", idx, 2);
+              curDisk = rp;
+            } catch (_) { fail("UNSAFE", idx, 2); }
+          } else {
+            if (st.isDirectory()) fail("INVALID", idx, 11);
+            try {
+              const realTarget = norm(fs.realpathSync.native(nextDisk));
+              if (realTarget !== expected || !isUnderRepo(realTarget)) fail("UNSAFE", idx, 2);
+            } catch (_) { fail("UNSAFE", idx, 2); }
+          }
         }
       }
-      process.exit(2);
-    ' 2>/dev/null || rb_rc=$?
-    if [ "$rb_rc" -eq 10 ]; then
+      process.exit(0);
+    ' < "$rb_tmp" 2>/dev/null)" || rb_rc=$?
+    rm -f -- "$rb_tmp"
+    while IFS= read -r rb_line; do
+      [ -n "$rb_line" ] || continue
+      case "$rb_line" in
+        SKIP\ *)
+          rb_idx="${rb_line#SKIP }"
+          case "$rb_idx" in ''|*[!0-9]*) die "envanter doğrulanamadı" ;; esac
+          rb_skip["$rb_idx"]=1
+          ;;
+        INVALID\ *)
+          rb_idx="${rb_line#INVALID }"
+          case "$rb_idx" in ''|*[!0-9]*) die "envanterde geçersiz yol" ;; esac
+          die "envanterde geçersiz yol: ${rb_raw_lines[$rb_idx]}"
+          ;;
+        UNSAFE\ *)
+          rb_idx="${rb_line#UNSAFE }"
+          case "$rb_idx" in ''|*[!0-9]*) die "envanterde depo dışı veya güvensiz yol" ;; esac
+          die "envanterde depo dışı veya güvensiz yol: ${rb_files[$rb_idx]}"
+          ;;
+      esac
+    done <<< "$rb_val_out"
+    [ "$rb_rc" -eq 0 ] || die "envanterde depo dışı veya güvensiz yol: ${rb_files[0]:-}"
+  else
+    rm -f -- "$rb_tmp"
+  fi
+  for (( rb_i=0; rb_i<${#rb_files[@]}; rb_i++ )); do
+    [ "${rb_skip[$rb_i]}" -eq 0 ] || continue
+    case "${rb_files[$rb_i]}" in *' -> '*) continue ;; esac
+    if [ "$(git --literal-pathspecs cat-file -t "$base:${rb_files[$rb_i]}" 2>/dev/null || true)" = "tree" ]; then
+      die "envanterde geçersiz yol: ${rb_raw_lines[$rb_i]}"
+    fi
+  done
+  echo "== Geri alınacak dosyalar (yalnızca bu görevinkiler; diğer değişiklikler korunur):"
+  printf '%s\n' "${rb_raw_lines[@]}"
+  [ "$yes" = "--yes" ] || { echo "== KURU ÇALIŞMA. Uygulamak için: rollback <görev> --yes"; exit 0; }
+  for (( rb_i=0; rb_i<${#rb_files[@]}; rb_i++ )); do
+    st="${rb_sts[$rb_i]}"; f="${rb_files[$rb_i]}"
+    case "$f" in *' -> '*) echo "ATLANDI (güvensiz/yeniden adlandırma; elle bak): $f"; continue ;; esac
+    if [ "${rb_skip[$rb_i]}" -eq 1 ] || [ -L "$f" ]; then
       echo "UYARI: symlink hedef atlandı: $f" >&2
       continue
-    elif [ "$rb_rc" -ne 0 ]; then
-      die "envanterde depo dışı veya güvensiz yol: $f"
+    fi
+    if [ -d "$f" ]; then
+      die "envanterde geçersiz yol: ${rb_raw_lines[$rb_i]}"
     fi
     if [ "$st" = "??" ]; then
       [ -f "$f" ] && rm -f -- "$f" && echo "silindi (görevin oluşturduğu): $f"
-    elif git cat-file -e "$base:$f" 2>/dev/null; then
-      git restore --source="$base" --staged --worktree -- "$f" && echo "geri alındı: $f"
+    elif git --literal-pathspecs cat-file -e "$base:$f" 2>/dev/null; then
+      git --literal-pathspecs restore --source="$base" --staged --worktree -- "$f" && echo "geri alındı: $f"
     else
-      git rm -q -f --cached -- "$f" 2>/dev/null; [ -f "$f" ] && rm -f -- "$f"; echo "silindi (görevin eklediği): $f"
+      git --literal-pathspecs rm -q -f --cached -- "$f" 2>/dev/null; [ -f "$f" ] && rm -f -- "$f"; echo "silindi (görevin eklediği): $f"
     fi
   done
   rm -f "$task.files"; rb_log envanter
@@ -1382,9 +1450,13 @@ fi
 # Normal run: rollback envanteri (ağaç başta temizdi; bu liste görevin dokunduğu dosyalardır).
 if [ "$mode" = "accept-edits" ] && [ -z "$wt" ]; then
   if [ -L "$task.files" ] || [ -d "$task.files" ]; then die "izinli klasör dışına yazma reddedildi: $task.files"; fi
-  if ! git_porcelain_inv > "$task.files"; then
-    rm -f -- "$task.files"
-    echo "UYARI: envanter ($task.files) oluşturulamadı." >&2
+  inv_tmp="$(mktemp)" || { rm -f -- "$task.files"; die "envanter ($task.files) oluşturulamadı."; }
+  if git_porcelain_inv > "$inv_tmp"; then
+    cat -- "$inv_tmp" > "$task.files" || { rm -f -- "$inv_tmp" "$task.files"; die "envanter ($task.files) yazılamadı."; }
+    rm -f -- "$inv_tmp"
+  else
+    rm -f -- "$inv_tmp" "$task.files"
+    die "envanter ($task.files) oluşturulamadı; git status başarısız."
   fi
 fi
 

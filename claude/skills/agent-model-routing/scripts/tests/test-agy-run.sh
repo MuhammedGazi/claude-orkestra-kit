@@ -1053,6 +1053,79 @@ check "s8d git_porcelain_inv tab/satır-sonu yolları uyarı ile atlar, UTF-8 ve
   [ "$gpi_out" = $'?? görev ç.txt\nR  eski ç.txt -> yeni ç.txt' ] && has "$gpi_err" 'UYARI:' && echo ok
 )" ok
 
+# (g) rollback pathspec joker, klasör ve git_porcelain_inv hata testleri
+RB_G_REPO="$T/repo ç glob"; RB_G_TASKS="$RB_G_REPO/.claude/tasks/görev ç"
+mkdir -p "$RB_G_TASKS" "$RB_G_REPO/src"
+git -C "$RB_G_REPO" init -q 2>/dev/null
+git -C "$RB_G_REPO" config core.autocrlf false
+printf 'tek harf\n' > "$RB_G_REPO/m"
+printf 'yildiz\n' > "$RB_G_REPO/src/dosya1.txt"
+git -C "$RB_G_REPO" add m src/dosya1.txt
+git -C "$RB_G_REPO" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m init
+RB_G_BASE="$(git -C "$RB_G_REPO" rev-parse HEAD)"
+printf '%s\n' "$BASE" > "$RB_G_TASKS/rb-glob.md"
+printf '%s\n' "$RB_G_BASE" > "$RB_G_TASKS/rb-glob.md.base"
+printf 'A  [a-z]\n' > "$RB_G_TASKS/rb-glob.md.files"
+OUT="$(cd "$RB_G_REPO" && bash "$AGY_RUN" rollback "$RB_G_TASKS/rb-glob.md" --yes 2>"$T/err.txt")"; RC=$?; ERR="$(cat "$T/err.txt")"
+check "s9a .files'ta '[a-z]' satırı → exit 2 ve envanterde geçersiz yol" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)" 2ok
+check "s9b '[a-z]' reddi sonrası izlenen dosya index'te ve diskte kalır" eq "$([ -n "$(git -C "$RB_G_REPO" ls-files -- m)" ] && [ -z "$(git -C "$RB_G_REPO" status --short -- m)" ] && [ -f "$RB_G_REPO/m" ] && echo ok)" ok
+printf '?? *.txt\n' > "$RB_G_TASKS/rb-glob.md.files"
+OUT="$(cd "$RB_G_REPO" && bash "$AGY_RUN" rollback "$RB_G_TASKS/rb-glob.md" --yes 2>"$T/err.txt")"; RC=$?; ERR="$(cat "$T/err.txt")"
+check "s9c .files'ta '*' içeren satır → exit 2" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)" 2ok
+printf '?? src/dosya?.txt\n' > "$RB_G_TASKS/rb-glob.md.files"
+OUT="$(cd "$RB_G_REPO" && bash "$AGY_RUN" rollback "$RB_G_TASKS/rb-glob.md" --yes 2>"$T/err.txt")"; RC=$?; ERR="$(cat "$T/err.txt")"
+check "s9d .files'ta '?' içeren satır → exit 2, izlenen dosya duruyor" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)$([ -f "$RB_G_REPO/src/dosya1.txt" ] && echo ok)" 2okok
+
+printf 'masum\n' > "$RB_G_REPO/src/masum.txt"
+printf 'degisti\n' > "$RB_G_REPO/src/dosya1.txt"
+printf '%s\n' "$BASE" > "$RB_G_TASKS/rb-dir.md"
+printf '%s\n' "$RB_G_BASE" > "$RB_G_TASKS/rb-dir.md.base"
+printf '?? src/masum.txt\n M src/\n' > "$RB_G_TASKS/rb-dir.md.files"
+OUT="$(cd "$RB_G_REPO" && bash "$AGY_RUN" rollback "$RB_G_TASKS/rb-dir.md" --yes 2>"$T/err.txt")"; RC=$?; ERR="$(cat "$T/err.txt")"
+check "s9e ' M src/' satırı → exit 2 ve envanterde geçersiz yol" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)" 2ok
+check "s9f ' M src/' reddi sonrası src altındaki değişiklikler ve önceki satır duruyor" eq "$([ "$(tr -d '\r' < "$RB_G_REPO/src/dosya1.txt")" = "degisti" ] && [ -f "$RB_G_REPO/src/masum.txt" ] && echo ok)" ok
+printf '?? src/masum.txt\n M src\n' > "$RB_G_TASKS/rb-dir.md.files"
+OUT="$(cd "$RB_G_REPO" && bash "$AGY_RUN" rollback "$RB_G_TASKS/rb-dir.md" --yes 2>"$T/err.txt")"; RC=$?; ERR="$(cat "$T/err.txt")"
+check "s9g diskte klasör olan ' M src' satırı → exit 2 ve işlem başlamadan tüm rollback reddedilir" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)$([ "$(tr -d '\r' < "$RB_G_REPO/src/dosya1.txt")" = "degisti" ] && [ -f "$RB_G_REPO/src/masum.txt" ] && echo ok)" 2okok
+
+check "s9h git_porcelain_inv pipefail yokken bile git hatasında sıfır dışı döner ve boş çıktı verir" eq "$(
+  eval "$(fnsrc git_porcelain_inv)"
+  git() { printf '?? kismi.txt\0'; return 128; }
+  gpi_out="$(git_porcelain_inv 2>/dev/null)"; gpi_rc=$?
+  [ "$gpi_rc" -ne 0 ] && [ -z "$gpi_out" ] && echo ok
+)" ok
+check "s9i git_porcelain_inv depo dışı dizinde sıfır dışı döner" eq "$(
+  eval "$(fnsrc git_porcelain_inv)"
+  ( cd "$T" && GIT_CEILING_DIRECTORIES="$(dirname "$TW")" git_porcelain_inv >/dev/null 2>&1 ); [ "$?" -ne 0 ] && echo ok
+)" ok
+printf 'bozuk-index' > "$T/bozuk-index"
+BAD_IDX="$TW/bozuk-index"
+check "s9j git_porcelain_inv bozuk GIT_INDEX_FILE ile sıfır dışı döner" eq "$(
+  eval "$(fnsrc git_porcelain_inv)"
+  ( cd "$RB_G_REPO" && GIT_INDEX_FILE="$BAD_IDX" git_porcelain_inv >/dev/null 2>&1 ); [ "$?" -ne 0 ] && echo ok
+)" ok
+printf '%s\n' "$BASE" > "$RB_G_TASKS/rb-badidx.md"
+printf '%s\n' "$RB_G_BASE" > "$RB_G_TASKS/rb-badidx.md.base"
+OUT="$(cd "$RB_G_REPO" && GIT_INDEX_FILE="$BAD_IDX" bash "$AGY_RUN" rollback "$RB_G_TASKS/rb-badidx.md" --yes 2>"$T/err.txt")"; RC=$?; ERR="$(cat "$T/err.txt")"
+check "s9k bozuk GIT_INDEX_FILE ile rollback 0 dönmez (exit 2 + hata mesajı)" eq "$([ "$RC" -ne 0 ] && [ "$RC" -eq 2 ] && has "$ERR" 'HATA:' && echo ok)" ok
+
+RB_RUN_ERR_REPO="$T/repo ç runerr"; RB_RUN_ERR_TASKS="$RB_RUN_ERR_REPO/.claude/tasks/görev ç"
+mkdir -p "$RB_RUN_ERR_TASKS"
+git -C "$RB_RUN_ERR_REPO" init -q 2>/dev/null
+printf 'a\n' > "$RB_RUN_ERR_REPO/a.txt"
+git -C "$RB_RUN_ERR_REPO" add a.txt
+git -C "$RB_RUN_ERR_REPO" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m init
+FAKE_IDX_ERR="$T/fake-agy-idxerr.sh"
+cat > "$FAKE_IDX_ERR" <<'EOF'
+#!/usr/bin/env bash
+printf 'bozuk-index' > .git/index
+printf 'tamam\n'
+EOF
+chmod +x "$FAKE_IDX_ERR"
+printf '%s\nUNIQ: rb-runerr %s\n' "$BASE" "$RANDOM" > "$RB_RUN_ERR_TASKS/rb-runerr.md"
+OUT="$(cd "$RB_RUN_ERR_REPO" && AGY_BIN="$FAKE_IDX_ERR" bash "$AGY_RUN" run hydrogen-low "$RB_RUN_ERR_TASKS/rb-runerr.md" 2>"$T/err.txt")"; RC=$?; ERR="$(cat "$T/err.txt")"
+check "s9l run sırasında git_porcelain_inv hata verirse boş .files bırakılmaz ve run 0 dönmez" eq "$([ "$RC" -ne 0 ] && [ ! -e "$RB_RUN_ERR_TASKS/rb-runerr.md.files" ] && has "$ERR" 'HATA:' && echo ok)" ok
+
 # gerçek nabız dosyalarına YAZILMADI
 SHA_AFTER="$(real_sha)"
 check "z1 gerçek pulse.tsv/usage-log/permission-denials/attempts.tsv/agy.lock/runs değişmedi" eq "$SHA_BEFORE" "$SHA_AFTER"
