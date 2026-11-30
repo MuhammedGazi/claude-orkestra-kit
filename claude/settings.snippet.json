@@ -6,7 +6,23 @@
   "permissions": {
     "allow": [
       "Bash(~/.claude/skills/agent-model-routing/scripts/agy-run.sh:*)",
-      "Bash(~/.claude/skills/agent-model-routing/scripts/quota-check.sh:*)"
+      "Bash(~/.claude/skills/agent-model-routing/scripts/quota-check.sh:*)",
+      "Bash(~/.claude/skills/agent-model-routing/scripts/pulse.sh:*)",
+      "Bash(~/.claude/skills/agent-model-routing/scripts/pulse-report.sh:*)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.claude/skills/agent-model-routing/scripts/check.sh\"",
+            "timeout": 600,
+            "statusMessage": "Orkestra doğrulama kapısı"
+          }
+        ]
+      }
     ]
   }
 }

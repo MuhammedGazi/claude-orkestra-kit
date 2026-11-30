@@ -11,14 +11,14 @@ mode="link"; [ "${1:-}" = "--copy" ] && mode="copy"
 
 # agy'ye verilecek skill'ler (ağır uygulama/inceleme işini Gemini yapsın diye)
 SKILLS=(
-  dotnet-patterns          # ECC: .NET uygulama kalıpları (Flash/Argon)
-  angular-developer        # ECC: Angular uygulama (Flash)
-  api-design               # ECC: endpoint tasarımı uygulaması (Flash/Argon)
-  security-review          # ECC: diff güvenlik incelemesi (Argon/agy:sonnet)
-  test-driven-development  # Superpowers: test yazımı (Flash)
-  systematic-debugging     # Superpowers: derin bug analizi (Argon)
-  impeccable               # Impeccable: UI işleri (Flash-high)
-  playwright-cli           # Playwright CLI: tarayıcı doğrulama (Flash)
+  dotnet-patterns          # ECC: .NET uygulama kalıpları (Hydrogen/Neon)
+  angular-developer        # ECC: Angular uygulama (Hydrogen)
+  api-design               # ECC: endpoint tasarımı uygulaması (Hydrogen/Neon)
+  security-review          # ECC: diff güvenlik incelemesi (Carbon/Neon)
+  test-driven-development  # Superpowers: test yazımı (Hydrogen)
+  systematic-debugging     # Superpowers: derin bug analizi (Carbon)
+  impeccable               # Impeccable: UI işleri (Hydrogen-medium)
+  playwright-cli           # Playwright CLI: tarayıcı doğrulama (Hydrogen)
 )
 
 ROOTS=( "$HOME/.claude/skills" "$HOME/.agents/skills" "$HOME/.claude/plugins" )

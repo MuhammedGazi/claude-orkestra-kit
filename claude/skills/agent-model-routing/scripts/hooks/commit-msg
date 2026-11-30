@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# orkestra-commit-msg
+# Orkestra commit-msg kancası: commit mesajında yapay zeka atfı (Co-Authored-By ya da "Generated with [Claude Code]") varsa
+# commit'i reddeder. Şablon projeleri için (AGENTS.md: commit'ler Türkçe ve AI atıfsız). Kurulum:
+#   agy-run.sh install-hooks [repo-dizini] [--force]
+msg_file="${1:-}"
+[ -n "$msg_file" ] && [ -f "$msg_file" ] || exit 0
+# `git commit -v` (commit.verbose) makas satırından sonrasına diff ekler: o satırdan sonrası mesaj değildir.
+# git yorum satırları (#) da mesaja dahil değildir.
+body="$(awk '/^# -+ >8 -+[[:space:]]*$/ { exit } { print }' "$msg_file" | grep -v '^[[:space:]]*#')"
+if printf '%s\n' "$body" | grep -q -i -E '^Co-Authored-By:' || printf '%s\n' "$body" | grep -q -i -E '^.*Generated with \[Claude Code\]'; then
+  {
+    echo "HATA (orkestra commit-msg): commit mesajında yapay zeka atfı var."
+    echo "  Bu proje şablon projesidir: commit'ler Türkçe ve AI atıfsızdır."
+    echo "  'Co-Authored-By:' ve 'Generated with [Claude Code]' satırlarını mesajdan çıkarıp yeniden dene."
+  } >&2
+  exit 1
+fi
+exit 0

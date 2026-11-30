@@ -27,7 +27,7 @@ reçetelerle çıkılır (ör. S2 projesi = `my-ntier` + `recipes/S1-S2`).
 dotnet new list my-                      # my-onion / my-ntier kurulu mu?
 dotnet new my-onion -n <Ad> -o <klasör>  # veya my-ntier
 ```
-- Kurulu değilse kullanıcıya şablon klasörünü sor (ör. `<şablon-deposu>/2-Onion-Template`) ve `dotnet new install <klasör>` çalıştır. Klasörden kurulum kaynağı canlı okur; şablon güncellenince yeniden kurulum gerekmez.
+- Kurulu değilse kullanıcıya şablon klasörünü sor (ör. `DotNet10Templates/2-Onion-Template`) ve `dotnet new install <klasör>` çalıştır. Klasörden kurulum kaynağı canlı okur; şablon güncellenince yeniden kurulum gerekmez.
 - `-n` değeri C# ad alanına dönüşür (`my-shop` → `my_shop`, boşluk → `_`). Kullanıcıya bunu söyle; alt çizgi uyarısı (CA1707) şablonda kapalıdır.
 - Port ve geliştirme `Jwt:SigningKey` her projede rastgele üretilir; restore otomatik çalışır.
 - Üretimden sonra `CLAUDE.md` "Seviye" bölümü `seviyelendirme` skill'inin sonucuyla doldurulur.
@@ -40,6 +40,7 @@ dotnet new my-onion -n <Ad> -o <klasör>  # veya my-ntier
 Kökte `AGENTS.md` **ve** `docs/AI_WORKFLOW.md` varsa proje bu şablonlardan üretilmiştir. Tür: `Core/` klasörü varsa Onion, `<Ad>.Repositories/` varsa NTier.
 
 Bu durumda **depo taraması yapma** (Flash/Haiku harita görevi yok). `PROJECT.md` şu kaynaklardan Opus tarafından ≤60 satırla doldurulur: `AGENTS.md` (kurallar), `docs/wiki/index.md` (modül haritası), `git log --oneline -10`, ve aşağıdaki REFERANS / KRİTİK listeleri. `docs/wiki/index.md`'de şablon dışı modüller varsa REFERANS listesini onlardan en olgun olanla güncelle.
+`ORTAK DAVRANIŞLAR:` satırı `AGENTS.md`'den doldurulur (GlobalExceptionHandler, BaseEntity, Result/ProblemDetails deseni neyse); inceleme görevlerinin BAĞLAM'ı buradan alınır.
 
 ## 4. Referans dosyalar ve kritik alanlar
 
@@ -62,7 +63,7 @@ Bu durumda **depo taraması yapma** (Flash/Haiku harita görevi yok). `PROJECT.m
 
 Yeni entity için sıra her iki şablonda da `AGENTS.md` "Yeni entity checklist" bölümündedir; görev dosyasının ADIMLAR'ı bu sırayı izler.
 
-**KRİTİK (`agent-model-routing` §4; bu yollara dokunan iş KRİTİK sayılır, Flash'a verilmez):**
+**KRİTİK (§4a; bu yollara dokunan iş KRİTİK sayılır, Flash'a verilmez):**
 - Kimlik ve oturum: Onion `Infrastructure/<Ad>.Infrastructure/Identity/**`; NTier `<Ad>.Services/Features/Auth/**`, `<Ad>.Services/Features/Users/**`, `<Ad>.Services/Identity/**`
 - Pipeline güvenliği: `**/Extensions/AuthenticationExtensions.cs`, `RateLimiterExtensions.cs`, `ForwardedHeadersExtensions.cs`, `CorsExtensions.cs`, `SecurityHeadersExtensions.cs`
 - `**/Services/CurrentUser*.cs`, `**/Interceptors/AuditDbContextInterceptor.cs`, `**/Context/AppDbContext.cs` (soft delete filtresi)
@@ -78,14 +79,14 @@ dotnet test <Ad>.slnx --nologo -v q     # MUTLAKA çözüm kökünde (global.jso
 ```
 - Başka klasörden `dotnet test` "VSTest target is no longer supported" hatası verir; ajan hatası değildir.
 - Hedef: 0 hata, 0 uyarı (`AI_WORKFLOW.md` §5.1).
-- Migration komutları (yalnızca kod üretir; veritabanına UYGULAMA kullanıcı onayıyla, `agent-model-routing` §4):
+- Migration komutları (yalnızca kod üretir; veritabanına UYGULAMA kullanıcı onayıyla, §4a/4):
   - Onion: `dotnet ef migrations add <Ad> --project ./Infrastructure/<Ad>.Infrastructure --startup-project ./Presentation/<Ad>.WebAPI`
   - NTier: `dotnet ef migrations add <Ad> --project ./<Ad>.Repositories --startup-project ./<Ad>.API`
 - Canlı uç nokta denemesi **Development** ortamında yapılır (`--launch-profile http`; admin `admin@admin.com` / `appsettings.Development.json` → `Seed:AdminPassword`). Production'da `ConnectionStrings`, `Jwt:SigningKey`, `Cors:AllowedOrigins`, `AllowedHosts` ve `ForwardedHeaders` (KnownProxies/KnownNetworks veya NoProxy) verilmezse uygulama bilinçli olarak açılmaz.
 
 ## 6. Görev dosyası eklemeleri (şablon projelerinde zorunlu)
 
-`agent-model-routing` §6 formatına şunlar eklenir:
+`agent-model-routing` §5 formatına şunlar eklenir:
 
 ```
 REFERANS: §4 tablosundan + AGENTS.md
@@ -122,4 +123,4 @@ DOĞRULAMA: §5 komutları.
 
 ## 8. Sistem denetimi
 
-Proje `docs/SYSTEM_AUDIT.md` içerir. Kullanıcı "denetim/audit" istediğinde rapor bu metodolojiye göre yazılır; ağır tarama kısmı ucuz ajana (flash-low → haiku-scout) "bulgu listesi + dosya:satır" görevi olarak verilir, önceliklendirme ve rapor Opus'tadır. Güvenlik bulguları KRİTİK alana düştüğünden düzeltmeleri `agent-model-routing` §4 zinciriyle yapılır ve çapraz incelenir.
+Proje `docs/SYSTEM_AUDIT.md` içerir. Kullanıcı "denetim/audit" istediğinde rapor bu metodolojiye göre yazılır; ağır tarama kısmı ucuz ajana (flash-low → haiku-scout) "bulgu listesi + dosya:satır" görevi olarak verilir, önceliklendirme ve rapor Opus'tadır. Güvenlik bulguları KRİTİK alana düştüğünden düzeltmeleri §4a zinciriyle yapılır ve çapraz incelenir.

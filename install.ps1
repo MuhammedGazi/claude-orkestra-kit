@@ -2,12 +2,12 @@
 .SYNOPSIS
     claude-orkestra-kit kurulum betiği (Windows PowerShell 5.1 uyumlu).
 .DESCRIPTION
-    skills, agents, CLAUDE.md, settings.json ve GEMINI.md bileşenlerini
+    skills, agents, CLAUDE.md, orchestra, settings.json ve GEMINI.md bileşenlerini
     hedef kullanıcı klasörüne (.claude ve .gemini) yedekli ve güvenli biçimde kurar.
 .PARAMETER TargetHome
     Kurulum yapılacak kök kullanıcı klasörü (test/izolasyon için; permissions.allow kuralları ~ ile kalır).
 .PARAMETER Only
-    Yalnızca belirtilen bileşenleri kurar (skills, agents, claudemd, settings, gemini).
+    Yalnızca belirtilen bileşenleri kurar (skills, agents, claudemd, orchestra, settings, gemini).
 .PARAMETER DryRun
     Hiçbir dosyayı değiştirmeden yapılacak işlemleri listeler.
 .PARAMETER Force
@@ -35,7 +35,7 @@ try {
 $scriptRoot = $PSScriptRoot
 $utf8NoBom = New-Object System.Text.UTF8Encoding $false
 
-$validComponents = @('skills', 'agents', 'claudemd', 'settings', 'gemini')
+$validComponents = @('skills', 'agents', 'claudemd', 'orchestra', 'settings', 'gemini')
 $selectedComponents = @()
 
 if ($null -eq $Only -or @($Only).Count -eq 0) {
@@ -708,6 +708,38 @@ if ($selectedComponents -contains 'gemini') {
     [void]$skipped.Add("gemini (-Only dışı)")
 }
 
+# --- 4b. orchestra ---
+if ($selectedComponents -contains 'orchestra') {
+    $orchestraSrcRoot = Join-Path (Join-Path $scriptRoot 'claude') 'orchestra'
+    if (-not (Test-Path -LiteralPath $orchestraSrcRoot -PathType Container)) {
+        [void]$skipped.Add("orchestra (kaynak yok)")
+    } else {
+        $orchestraDestRoot = Join-Path $claudeDir 'orchestra'
+        $orchestraFiles = @(Get-ChildItem -LiteralPath $orchestraSrcRoot -File)
+        foreach ($orchFile in $orchestraFiles) {
+            $destOrchFile = Join-Path $orchestraDestRoot $orchFile.Name
+            if (Test-Path -LiteralPath $destOrchFile -PathType Container) {
+                throw "Hedefte dosya yerine klasör var: $destOrchFile"
+            }
+            if (Test-Path -LiteralPath $destOrchFile -PathType Leaf) {
+                [void]$skipped.Add("orchestra/$($orchFile.Name) (mevcut, korunuyor)")
+            } else {
+                [void]$planOps.Add([PSCustomObject]@{
+                    Kind    = 'CopyFile'
+                    IsNew   = $true
+                    Source  = $orchFile.FullName
+                    Target  = $destOrchFile
+                    Label   = "orchestra/$($orchFile.Name) ($destOrchFile)"
+                    DryVerb = 'KOPYALA'
+                })
+                [void]$installed.Add("orchestra/$($orchFile.Name) ($destOrchFile)")
+            }
+        }
+    }
+} else {
+    [void]$skipped.Add("orchestra (-Only dışı)")
+}
+
 # --- 5. settings ---
 if ($selectedComponents -contains 'settings') {
     $snippetPath = Join-Path (Join-Path $scriptRoot 'claude') 'settings.snippet.json'
@@ -807,6 +839,78 @@ if ($selectedComponents -contains 'settings') {
         } else {
             [void]$planWarnings.Add("statusLine zaten mevcut; değiştirmek için -Force kullanın.")
             [void]$skipped.Add("settings.statusLine (mevcut, -Force yok)")
+        }
+    }
+
+    # hooks birleştirme (olay bazlı, command eşleşmesine göre yinelemesiz)
+    if ((Test-JsonProp -Obj $snippet -Name 'hooks') -and $null -ne $snippet.hooks) {
+        if (-not (Test-JsonProp -Obj $targetSettings -Name 'hooks') -or $null -eq $targetSettings.hooks) {
+            Set-JsonProp -Obj $targetSettings -Name 'hooks' -Value (New-Object PSObject)
+            $settingsChanged = $true
+        }
+        $targetHooks = $targetSettings.hooks
+
+        foreach ($hookProp in $snippet.hooks.PSObject.Properties) {
+            $eventName = $hookProp.Name
+            if ($null -eq $hookProp.Value) { continue }
+            $snippetGroups = @($hookProp.Value)
+
+            $existingGroups = @()
+            if (Test-JsonProp -Obj $targetHooks -Name $eventName) {
+                if ($null -ne $targetHooks.$eventName) {
+                    if ($targetHooks.$eventName -isnot [System.Array]) {
+                        $settingsChanged = $true
+                    }
+                    foreach ($eg in @($targetHooks.$eventName)) {
+                        $existingGroups += $eg
+                    }
+                } else {
+                    $settingsChanged = $true
+                }
+            } else {
+                $settingsChanged = $true
+            }
+
+            $existingCommands = New-Object System.Collections.ArrayList
+            foreach ($eg in $existingGroups) {
+                if ($null -eq $eg) { continue }
+                if ((Test-JsonProp -Obj $eg -Name 'hooks') -and $null -ne $eg.hooks) {
+                    foreach ($eh in @($eg.hooks)) {
+                        if ($null -ne $eh -and (Test-JsonProp -Obj $eh -Name 'command') -and $null -ne $eh.command) {
+                            [void]$existingCommands.Add([string]$eh.command)
+                        }
+                    }
+                }
+            }
+
+            foreach ($sGroup in $snippetGroups) {
+                if ($null -eq $sGroup) { continue }
+                $alreadyExists = $false
+                if ((Test-JsonProp -Obj $sGroup -Name 'hooks') -and $null -ne $sGroup.hooks) {
+                    foreach ($sh in @($sGroup.hooks)) {
+                        if ($null -ne $sh -and (Test-JsonProp -Obj $sh -Name 'command') -and $null -ne $sh.command) {
+                            if ($existingCommands -ccontains [string]$sh.command) {
+                                $alreadyExists = $true
+                                break
+                            }
+                        }
+                    }
+                }
+                if (-not $alreadyExists) {
+                    $existingGroups += $sGroup
+                    $settingsChanged = $true
+                    if ((Test-JsonProp -Obj $sGroup -Name 'hooks') -and $null -ne $sGroup.hooks) {
+                        foreach ($sh in @($sGroup.hooks)) {
+                            if ($null -ne $sh -and (Test-JsonProp -Obj $sh -Name 'command') -and $null -ne $sh.command) {
+                                [void]$existingCommands.Add([string]$sh.command)
+                            }
+                        }
+                    }
+                }
+            }
+
+            [object[]]$eventArray = @($existingGroups)
+            Set-JsonProp -Obj $targetHooks -Name $eventName -Value $eventArray
         }
     }
 
@@ -967,3 +1071,4 @@ Write-Host ""
 Write-Host "Sonraki adımlar:"
 Write-Host "  - agy kuruluysa (Windows'ta --copy): bash ~/.claude/skills/agent-model-routing/scripts/sync-gemini-skills.sh --copy"
 Write-Host "  - 3. taraf eklentiler için README'ye bakın"
+Write-Host "  - Eski sürümden gelen opus-dev.md ve sonnet-dev-medium.md artık kullanılmıyor; ~/.claude/agents altından elle silebilirsin."

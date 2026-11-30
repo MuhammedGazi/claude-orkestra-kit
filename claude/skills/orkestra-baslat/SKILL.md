@@ -10,7 +10,7 @@ description: Bir projede çalışmaya başlarken orkestrayı (ajanlar, kota kont
 `S=~/.claude/skills/agent-model-routing/scripts`
 
 ## 1. Mod tespiti
-- `.claude/orchestra/STATE.md` varsa → **DEVAM modu**: STATE.md'yi oku, 2. ve 3. adımı yap, `git status` + `git log --oneline -5` ile STATE'i doğrula, 7. adıma atla.
+- `.claude/orchestra/STATE.md` varsa → **DEVAM modu**: STATE.md'yi (ROTA DERSLERİ dahil) oku, 2. ve 3. adımı yap, `.claude/orchestra/verify.sh` yoksa 5. adımdaki gibi haiku-scout'a oluşturt (eski STATE.md'de ROTA DERSLERİ yoksa KARARLAR'dan sonra boş bölüm ekle), `git status` + `git log --oneline -5` ile STATE'i doğrula, `$S/agy-run.sh pending --proje <proje adı>` ile verdict'siz run'ları kontrol et (`VERDICTSIZ>0` ise kullanıcıya listele; kabul/ret kararı Opus'ta), 7. adıma atla.
 - Yoksa: depo boş ya da neredeyse boşsa (kaynak dosya yok) → **YENİ PROJE**, değilse → **MEVCUT PROJE**.
 - MEVCUT PROJE'de kökte `AGENTS.md` **ve** `docs/AI_WORKFLOW.md` varsa proje kullanıcının .NET şablonlarından (`my-onion` / `my-ntier`) üretilmiştir → **ŞABLON PROJESİ** olarak işaretle ve `dotnet-sablonlar` skill'ini oku. YENİ PROJE'de backend .NET ise de bu skill okunur.
 
@@ -19,7 +19,7 @@ description: Bir projede çalışmaya başlarken orkestrayı (ajanlar, kota kont
 - `.git/info/exclude` içinde `.claude/orchestra/` ve `.claude/tasks/` satırları yoksa ekle.
 - `mkdir -p /tmp/agy-tasks .claude/orchestra`
 - `$S/agy-run.sh which` agy yolunu buluyor mu? (PATH'te olmasa da bilinen kurulum yerlerine bakar.) Bulamazsa: "Yalnızca Claude modu" diye not et.
-- Gemini skill köprüsü (oturum başına bir kez, agy varsa): `$S/sync-gemini-skills.sh --copy` çalıştır (Windows'ta --copy gerekir). Çıktıdaki `BULUNAMADI` satırları kurulmamış 3. taraf skill'leri gösterir, hata değildir; raporlama.
+- Gemini skill köprüsü: `ls ~/.gemini/skills | wc -l` 8'den azsa `$S/sync-gemini-skills.sh` çalıştır.
 
 ## 3. Kota
 - `$S/quota-check.sh` → Claude etiketi + agy `/usage` özeti; her havuza DUR/KIT/NORMAL/BOL etiketi ver.
@@ -27,13 +27,14 @@ description: Bir projede çalışmaya başlarken orkestrayı (ajanlar, kota kont
 
 ## 4. Proje haritası (yalnızca YENİ/MEVCUT; DEVAM'da harita varsa atla)
 
-**ŞABLON PROJESİ:** Depo taraması yapılmaz. `PROJECT.md`yi haiku-scout, `dotnet-sablonlar` §3–§4'e göre `AGENTS.md`, `docs/wiki/index.md` ve hazır REFERANS/KRİTİK listelerinden yazar (≤60 satır; Opus görev metninde §3–§4 maddelerini verir, sonucu yalnızca başlık düzeyinde kontrol eder). Ardından taban çizgisi (`dotnet build/test <Ad>.slnx`, çözüm kökünde).
+**ŞABLON PROJESİ:** Depo taraması yapılmaz. `PROJECT.md`yi haiku-scout, `dotnet-sablonlar` §3–§4'e göre `AGENTS.md`, `docs/wiki/index.md` ve hazır REFERANS/KRİTİK listelerinden yazar (≤60 satır; Opus görev metninde §3–§4 maddelerini verir, sonucu yalnızca başlık düzeyinde kontrol eder). Ardından taban çizgisi (`dotnet build/test <Ad>.slnx`, çözüm kökünde). `agy-run.sh install-hooks` (atıfsız commit kancası) kullanıcıya önerilir, onaylarsa kurulur.
 
 **MEVCUT PROJE (şablon dışı):** Haritayı Opus çıkarmaz; ucuz ajana yaptır (zincir: flash-low → haiku-scout). Görev: depoyu tara ve `.claude/orchestra/PROJECT.md` dosyasını en fazla 60 satırla yaz:
 ```
 STACK: .NET sürümü, Angular sürümü, ana paketler (EF Core, MediatR, FluentValidation, ...)
 YAPI: çözüm/proje klasörleri ve sorumlulukları (tek satır)
 DESENLER: katmanlar, DI, hata yönetimi, mapping, test çatısı
+ORTAK DAVRANIŞLAR: global exception handling, base entity/Id, auth, ortak konvansiyonlar (incelemeci BAĞLAM'ı buradan alır)
 REFERANS DOSYALAR: her görev türü için taklit edilecek en iyi örnek (endpoint, DTO, validator, servis, unit test, Angular component/servis/form)
 DOĞRULAMA: çalışan build/test komutları
 DİKKAT: kırılgan alanlar, TODO'lar, eski kod
@@ -59,10 +60,12 @@ Projenin köküne `CLAUDE.md` yoksa oluştur, varsa sonuna ekle (en fazla 10 sat
 ```
 Projeye özel ek kural olmadıkça başka bir şey yazma.
 
+**Doğrulama kapısı dosyası:** PROJECT.md'deki DOĞRULAMA komutlarını `.claude/orchestra/verify.sh` dosyasına bash satırları olarak yaz (haiku-scout yazar, Opus yazmaz; Stop hook `check.sh` bunu commitlenmemiş değişiklikte çalıştırır, routing §7). Komutlar proje/çözüm kökünden çalışmalı, her biri hata durumunda betiği kırmızı bitirmeli (`&&` ya da `set -e`) ve çıktıyı `| tail` ile kısaltmamalı (hook kendisi kısaltır). ŞABLON PROJESİ'nde içerik: `dotnet build <Ad>.slnx && dotnet test <Ad>.slnx --no-build`.
+
 ŞABLON PROJESİ'nde şablonun getirdiği `CLAUDE.md` (`@AGENTS.md` içerir) korunur, orkestra bölümü sonuna eklenir; bölüme şu satır da girer: `- Şablon kuralları: dotnet-sablonlar skill'i (onay dalga başına, wiki log Opus'ta, commit Türkçe ve AI atıfsız, dotnet-patterns yüklenmez)`. Kritik alanlar `dotnet-sablonlar` §4 KRİTİK listesinden yazılır. Eski bir şablon projesinde `CLAUDE.md` yoksa önce `@AGENTS.md` satırıyla oluştur.
 
 ## 6. STATE.md
-Yoksa `agent-model-routing` §7 şablonuyla oluştur: HEDEF, KARARLAR, GÖREVLER (henüz boş ya da ilk plan), SONRAKİ ADIM, KOTA.
+Yoksa routing §7 şablonuyla oluştur: HEDEF, KARARLAR, ROTA DERSLERİ (boş), GÖREVLER (henüz boş ya da ilk plan), SONRAKİ ADIM, KOTA.
 
 ## 7. Başlangıç raporu (en fazla 12 satır)
 - Mod (YENİ / MEVCUT / ŞABLON PROJESİ / DEVAM) ve projenin tek satır özeti (şablon projesiyse: my-onion / my-ntier)

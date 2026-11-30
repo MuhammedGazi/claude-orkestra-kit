@@ -1,6 +1,6 @@
 # Seviyeler: tablo, taban ve şablon eşlemesi
 
-> Kaynak: `<şablon-deposu>/docs/SEVIYE_TANIMLARI.md` (şablon deposunda, kite dahil değil; ayrıntı ve gerekçe orada). Bu dosya skill'in hızlı başvurusudur.
+> Kaynak: `DotNet10Templates/docs/SEVIYE_TANIMLARI.md` (ayrıntı ve gerekçe orada). Bu dosya skill'in hızlı başvurusudur.
 
 ## Seviye kriterleri (en yüksek kriter kazanır)
 

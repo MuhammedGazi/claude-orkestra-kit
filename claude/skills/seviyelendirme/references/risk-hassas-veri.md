@@ -1,6 +1,6 @@
 # Risk etiketi: Hassas kişisel veri (KVKK, sağlık, çocuk)
 
-Seviyeyi yükseltmez. Hassas veriye dokunan iş **KRİTİK** sayılır (`agent-model-routing` §4).
+Seviyeyi yükseltmez. Hassas veriye dokunan iş **KRİTİK** sayılır (`agent-model-routing` §4a).
 
 ## Asgari kontrol listesi (her seviyede)
 1. **Veri envanteri:** hangi alan hassas (TC kimlik, sağlık, çocuk bilgisi, adres, telefon) — PROJECT/CLAUDE.md'de tek liste.

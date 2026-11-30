@@ -1,6 +1,6 @@
 # İşin ihtiyaçları: en basit çalışan çözümler
 
-Analist görüşmesinin ilk sorusu. Gerçek projelerde (ÖrnekVitrin, ÖrnekTakip) güvenlik fazlaydı ama
+Analist görüşmesinin ilk sorusu. Gerçek projelerde (Aganinki, YurtTakipApp) güvenlik fazlaydı ama
 bunlar eksikti. Her seviyede önce bunlar yapılır, sonra "güzelleştirme".
 
 | İhtiyaç | S1-S2 önerisi (en basit) | S3+ ek | Not |

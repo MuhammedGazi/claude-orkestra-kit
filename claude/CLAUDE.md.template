@@ -15,27 +15,27 @@
 Bu oturumun ana modeli **Claude Opus 5.5**: **yalnızca şef.** Görev dağıtmadan, `agy` çağırmadan veya alt ajan başlatmadan önce `agent-model-routing` skill'ini oku.
 
 ### Temel ilkeler (kullanıcı kararı 2026-11-14)
-1. **Opus kod yazmaz, düzeltme yapmaz, repo taramaz, build/test/agy komutu çalıştırmaz** (kaç satır olursa olsun). Yalnızca: hedef, mimari karar, görev bölme, görev dosyası, model seçimi, kısa raporla kabul/ret, STATE.md, commit.
-2. **Ağırlık agy'de** (Google kotası bol). Claude tarafında asıl işçi Sonnet (high), ayak işi Haiku, Opus alt ajan yalnızca kritik çekirdekte kısa gir-çık.
+1. **Opus kod yazmaz, düzeltme yapmaz, repo taramaz, build/test/agy komutu çalıştırmaz** (kaç satır olursa olsun). Yalnızca: hedef, mimari karar, görev bölme, görev dosyası (büyük dalgada Neon taslağını onaylama, ilke 6), model seçimi, kısa raporla kabul/ret, STATE.md, commit. Küçük ve net iş: hızlı yol (SKILL.md §3a, runner + hydrogen-medium, inceleme dalga sonunda toplu). Stop hook (`check.sh`) kirli ağaçta `verify.sh` kırmızıyken durmayı engeller.
+2. **Ağırlık agy'de** (Google kotası bol). Claude tarafında ayak işi Haiku (runner, haiku-scout); Sonnet (high) yalnızca acil durum yedeği (Gemini zinciri tükenince / Gemini DUR / agy'nin erişemediği proje dışı dosyalar). Opus alt ajan yok.
 3. agy görevlerini **runner** (`wave-runner`, Haiku) çalıştırır ve ≤6 satır/görev raporlar; Opus agy'yi kendisi çalıştırmaz.
-4. Kota kontrolü (`quota-check.sh`) yalnızca oturum başında, dalga başında ve exit 4 sonrası. Her dalga sonunda STATE.md + "yeni oturumda `devam`" önerisi (büyüyen bağlam kotayı yer).
+4. Kota kontrolü (`quota-check.sh`) yalnızca oturum başında, dalga başında ve exit 4 sonrası. Her dalga sonunda STATE.md + yeni oturuma devir (büyüyen bağlam kotayı yer): masaüstünde kullanıcı onaylayınca şef `start_session` ile oturumu kendisi açar, CLI'da "yeni oturumda `devam`" önerilir (SKILL.md §7).
 5. Düşük modelin isabeti görev tanımına bağlıdır: her görev REFERANS dosyalı, ADIMLAR'ı eksiksiz, KABUL kriterli.
+6. **Dalga planlayıcı (kalıcı, KB1–KB3, SKILL.md §6a):** ≥3 görevli dalgada görev bölme + görev dosyası taslağını `consult neon-high` (`AGY_CONSULT_FULL=1`) yazar; Opus kısa brief verir, yalnızca ÖZET tablosunu okuyup onaylar/düzeltir. Neon tier önermez, yürütmez; kabul/ret ve tier Opus'ta.
 
 ### Kadro (kısa)
 - **Opus 5.5** (ben, ana oturum): yalnızca şef.
-- **Gemini 4 Hydrogen** (`agy`, bol): **ana işçi**. Zor/KRİTİK `hydrogen-xhigh`, orta `hydrogen-medium/high`, düzeltme turları, uzun belge metni.
-- **Gemini 4 Argon** (`agy`, kıt, oturum bütçesi %5): **danışma ve çapraz inceleme** (Hydrogen'in diff'i), Hydrogen'in iki kez kaldığı iş.
-- **Gemini 3.8 Flash** (`agy`, bol): **ayak işi**: CRUD, DTO, validasyon, unit test, Angular iskelet, tarama, harita.
-- **sonnet-dev** (alt ajan, Sonnet 5.5 **high**): Claude tarafının asıl uygulayıcısı; hassas yama, agy'nin bozduğunu düzeltme, agy kotası bitince devralma. Küçük işte/Claude KIT iken **sonnet-dev-medium**.
+- **Gemini 4 Carbon** (`agy`, Gemini Models havuzu; **xhigh yok**): en güçlü (Fable gibi): KRİTİK yazımın ilk adayı `carbon-high`, ikinci görüş/mimari danışma `carbon-medium`, KRİTİK çapraz inceleme; bütçe freni yok.
+- **Gemini 4 Neon** (`agy`, Gemini Models havuzu): Opus gibi karar ve ana işler: dalga planlayıcı (pilot, ilke 6), zor backend, KRİTİK yazımın ikinci adayı `neon-xhigh`, KRİTİK dışı inceleme yedeği; orta işte Hydrogen'in yedeği.
+- **Gemini 4 Hydrogen** (`agy`, bol): Sonnet gibi günlük işler, **ana işçi**: CRUD, DTO, validasyon, unit test, Angular iskelet, tarama/harita (`hydrogen-low/medium`), orta iş `hydrogen-medium/high`, düzeltme turları, uzun belge metni. KRİTİK yedeği `hydrogen-xhigh` (xhigh yalnız gerekçeyle).
+- **sonnet-dev** (alt ajan, Sonnet 5.5 **high**): **acil durum yedeği**; yalnızca Gemini zinciri tükenince, Gemini DUR iken veya agy'nin erişemediği proje dışı dosyalarda. Hiçbir zincirde sonnet-dev'den sonra başka Claude ajanı yok.
 - **haiku-scout** ve **wave-runner** (Haiku 5.5, low): tarama, özet, komut çalıştırma, mekanik düzenleme / agy yürütme döngüsü.
-- **opus-dev** (Opus 5.5 alt ajan, high): yalnızca KRİTİK çekirdek (≤3 dosya), zincir tükenince, 5s penceresinde en fazla 1; Claude KIT/DUR iken asla.
 - agy:sonnet / agy:opus / gpt-oss ("Claude and GPT" kovası düşük) ve agy `/swarm` **kullanılmaz**.
 
 ### Kritik görevler (detay: SKILL.md §4)
 - Ödeme, yetkilendirme, riskli migration, karmaşık concurrency, güvenlik düzeltmesi = KRİTİK.
-- Zincir: hydrogen-xhigh → argon-high → sonnet-dev → opus-dev (yalnızca çekirdek). "Opus kendisi yapar" adımı yoktur.
-- Yazan incelemez: Hydrogen yazdıysa `consult argon-high`, Argon/Claude yazdıysa `consult hydrogen-xhigh`. Bulgular düzeltme görevi olarak Hydrogen'e gider.
-- Flash'a kritik iş verilmez; geri alınamaz adımlar (migration uygulama, veri silme) kullanıcıya sorulur.
+- Zincir: carbon-high → neon-xhigh → hydrogen-xhigh → sonnet-dev (yedek). "Opus kendisi yapar" adımı yoktur.
+- Yazan incelemez: Neon/Hydrogen yazdıysa `consult carbon-high`, Carbon/Claude yazdıysa `consult neon-xhigh`. Bulgular düzeltme görevi olarak Hydrogen'e gider.
+- Hydrogen-low/medium'a kritik iş verilmez; geri alınamaz adımlar (migration uygulama, veri silme) kullanıcıya sorulur.
 
 ### Kurallar
 - agy'yi YALNIZCA `~/.claude/skills/agent-model-routing/scripts/agy-run.sh` ile çağır. Ortam değişkenleri Bash çağrıları arasında korunmaz.
@@ -45,13 +45,15 @@ Bu oturumun ana modeli **Claude Opus 5.5**: **yalnızca şef.** Görev dağıtma
 - Ham agy çıktısını ve büyük dosyaları context'e basma; `git diff --stat`, `rg`, hedefli satır aralığı.
 - Her görev sonrası projede `.claude/orchestra/STATE.md` güncellenir.
 - **Claude kotası DUR (5s ≥ %90 veya 7g ≥ %97):** yeni iş başlatma, commit/rollback, STATE.md'yi güncelle, kullanıcıya yenilenme saatini bildirip dur. "devam" denince STATE.md'den sürdür.
+- Başarısızlıkta kör tekrar yok: `verdict ret --sinif`, sınıfa göre görev düzeltme ya da tier yükseltme (SKILL.md §3).
+- Nabız: kabul/ret anında `agy-run.sh verdict`, runner DIŞI alt ajan bildiriminde `pulse.sh claude` (runner kendi satırını yazar), dalga başı/sonu `pulse.sh wave start|end`; analiz `pulse-report.sh` (detay SKILL.md §9).
 
-### Skill, plugin ve MCP kullanımı (detay: agent-model-routing/SKILL.md §8)
-- Orkestra kuralları Superpowers'tan önceliklidir. `subagent-driven-development`, `dispatching-parallel-agents`, `executing-plans` kullanılmaz; iş agent-model-routing/SKILL.md §3 zincirleriyle dağıtılır. Küçük işte brainstorming/plan atlanır.
-- `/code-review` (5 paralel Sonnet) yalnızca kullanıcı isterse. Review'lar agy üzerinden: Hydrogen'in işini `consult argon-high`, diğerlerini `consult hydrogen-xhigh` inceler (kontrol listesi görev dosyasında).
-- Context7 ve playwright-cli çıktıları ağırdır: uygulayıcı ajan (Flash/Haiku) çalıştırır, Opus yalnızca özeti okur.
-- Impeccable: karar komutları (`shape`, `init`, `document`) Opus'ta; uygulama komutları Flash-high'ta.
-- Claude tarafına yeni skill kurulunca `~/.claude/skills/agent-model-routing/scripts/sync-gemini-skills.sh` çalıştır.
+### Skill, plugin ve MCP kullanımı (detay: SKILL.md §10)
+- Orkestra kuralları Superpowers'tan önceliklidir. `subagent-driven-development`, `dispatching-parallel-agents`, `executing-plans` kullanılmaz; iş SKILL.md §3 zincirleriyle dağıtılır. Küçük işte brainstorming/plan atlanır.
+- `/code-review` (5 paralel Sonnet) yalnızca kullanıcı isterse. Review'lar agy üzerinden: KRİTİK dışı diff `consult hydrogen-high` (KB-AB 5/5); KRİTİK'te yazan incelemez (Neon/Hydrogen yazdıysa `consult carbon-high`, diğerleri `consult neon-xhigh`). Kalıp: references/inceleme-kalibi.md.
+- Context7 ve playwright-cli çıktıları ağırdır: uygulayıcı ajan (Hydrogen/Haiku) çalıştırır, Opus yalnızca özeti okur.
+- Impeccable: karar komutları (`shape`, `init`, `document`) Opus'ta; uygulama komutları Hydrogen-medium'da.
+- Claude tarafına yeni skill kurulunca `scripts/sync-gemini-skills.sh` çalıştır.
 
 ### .NET şablonları (detay: skills/dotnet-sablonlar/SKILL.md)
 - Yeni .NET backend iskeleti Flash'a yazdırılmaz: `my-onion` veya `my-ntier` önerilir, kullanıcı onaylayınca `dotnet new` ile üretilir.

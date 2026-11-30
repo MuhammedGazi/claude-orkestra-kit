@@ -1,0 +1,35 @@
+seviye	is_turu	zorluk	baslangic_tier	yukseltme_zinciri	not
+*	crud	kolay	hydrogen-medium	hydrogen-high>sonnet-dev	§3 Basit; çok mekanik ise hydrogen-low
+*	crud	orta	hydrogen-medium	hydrogen-high>neon-medium>sonnet-dev	§3 Orta/Basit; çok dosyalı servis+controller+test
+*	crud	zor	hydrogen-high	hydrogen-xhigh>neon-high>carbon-high>sonnet-dev	§3 Orta→Zor; Hydrogen iki kez kaldıysa Neon, Neon da kalırsa Carbon
+*	dto	kolay	hydrogen-medium	hydrogen-high>sonnet-dev	§3 Basit; çok mekanik ise hydrogen-low
+*	dto	orta	hydrogen-medium	hydrogen-high>neon-medium>sonnet-dev	§3 Basit
+*	test	kolay	hydrogen-medium	hydrogen-high>sonnet-dev	§3 Basit (unit test)
+*	test	orta	hydrogen-medium	hydrogen-high>neon-medium>sonnet-dev	§3 Basit/Orta
+*	test	zor	hydrogen-high	hydrogen-xhigh>neon-high>carbon-high>sonnet-dev	concurrency/entegrasyon testleri
+*	ui	kolay	hydrogen-medium	hydrogen-high>neon-medium>sonnet-dev	Angular form/servis iskeleti (§3 Basit/UI)
+*	ui	orta	hydrogen-medium	hydrogen-high>neon-medium>sonnet-dev	2026-11-22 kullanıcı onayı: U2 hydrogen-low 2/2 kusurlu (uydurma enum, yanlış mock), hydrogen-medium 8/8 build yeşil; inceleme zorunlu; KABUL yükleniyor/boş/hata + istek yarışı
+*	ui	zor	hydrogen-high	neon-medium>sonnet-dev	§3 UI/tasarım uygulaması: hydrogen-high→neon-medium→sonnet-dev
+*	backend	kolay	hydrogen-low	hydrogen-medium>hydrogen-high>sonnet-dev	alternatif başlangıç: hydrogen-medium
+*	backend	orta	hydrogen-medium	neon-low>hydrogen-high>neon-medium>sonnet-dev	PILOT KB4 n=1 (T3); neon-low yükseltmesi; hydrogen-low başlangıç olamaz (T3 0/6)
+*	backend	zor	neon-high	carbon-medium>carbon-high>hydrogen-xhigh>sonnet-dev	2026-11-30 kullanıcı kararı §3 Zor backend; hydrogen-xhigh yalnız XHIGH NEDENİ ile
+*	kritik	orta	carbon-high	neon-xhigh>hydrogen-xhigh>sonnet-dev	§4 KRİTİK sırası carbon-high→neon-xhigh→hydrogen-xhigh→sonnet-dev (2026-11-30); çapraz inceleme zorunlu
+*	kritik	zor	carbon-high	neon-xhigh>hydrogen-xhigh>sonnet-dev	§4 KRİTİK+zor (2026-11-30); Carbon'da xhigh yok; çapraz inceleme zorunlu
+*	migration	kolay	hydrogen-medium	hydrogen-high>neon-medium>sonnet-dev	riskli değilse; uygulama (ef database update) kullanıcı onayıyla
+*	migration	orta	hydrogen-medium	hydrogen-high>hydrogen-xhigh>neon-high>sonnet-dev	PILOT KB4 n=1 (T7); yalnız ekleyici migration (yeni tablo/sütun/index/FK); drop/rename/tip daraltma/veri dönüşümü = migration zor (KRİTİK)
+*	migration	zor	carbon-high	neon-xhigh>hydrogen-xhigh>sonnet-dev	§4 KRİTİK (riskli migration/veri kaybı) 2026-11-30 zinciri; çapraz inceleme zorunlu
+*	belge	kolay	hydrogen-low	hydrogen-medium>hydrogen-high>sonnet-dev	uzun/karar içeren belge orta satırı
+*	belge	orta	hydrogen-medium	hydrogen-high>sonnet-dev	§3 Uzun belge
+*	belge	zor	hydrogen-high	hydrogen-xhigh>sonnet-dev	tasarım dokümanı
+*	review	kolay	hydrogen-medium	neon-medium	§3 Düzeltme turu incelemesi: consult hydrogen-medium (yazan değilse)→consult neon-medium
+*	review	orta	hydrogen-high	neon-medium	PILOT KB4 R1–R3 (27/11/1); yalnız KRİTİK dışı diff; KRİTİK/auth/concurrency/veri bütünlüğü/ödeme/yıkıcı migration → review zor; KB-AB 5/5 2026-11-22
+*	review	zor	carbon-high	neon-xhigh	§4 KRİTİK çapraz inceleme, yazan incelemez: Neon/Hydrogen yazdıysa carbon-high; Carbon veya Claude yazdıysa neon-xhigh
+*	plan	orta	neon-high	carbon-medium	§6a dalga planı varsayılan neon-high (consult, AGY_CONSULT_FULL=1); §3: consult neon-high→consult carbon-medium→Opus kalıptan
+*	plan	zor	neon-high	neon-xhigh>carbon-medium	§6a planı varsayılan neon-high; gerekirse neon-xhigh (U); ikinci ret → Opus kalıptan yazar
+*	tarama	kolay	hydrogen-low	hydrogen-medium>haiku-scout	§3 Tarama/özet/harita (consult)
+*	tarama	orta	neon-low	hydrogen-low>hydrogen-medium>haiku-scout	PILOT KB4 S1–S3 (11/2/1) neon-low başlangıcı; consult'ta AGY_CONSULT_FULL kullanılmaz
+*	tarama	zor	hydrogen-medium	hydrogen-high>haiku-scout	geniş harita/analiz
+*	e2e	kolay	hydrogen-low	hydrogen-medium>haiku-scout	§3 Tarayıcı/E2E: hydrogen-low→haiku-scout
+*	e2e	orta	hydrogen-low	hydrogen-medium>haiku-scout	§5b playwright-cli
+*	mekanik	kolay	hydrogen-low	haiku-scout	§3 Çok mekanik: rename, yorum, boilerplate
+*	mekanik	orta	hydrogen-low	hydrogen-medium>haiku-scout	çok dosyalı mekanik değişiklik

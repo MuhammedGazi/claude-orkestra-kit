@@ -1,7 +1,7 @@
 # Risk etiketi: Ödeme
 
 Seviyeyi yükseltmez; yalnızca ödeme yolunu sağlamlaştırır. Bu yoldaki her iş `agent-model-routing`
-§4'e göre **KRİTİK**tir (Flash'a verilmez, çapraz security-review zorunlu).
+§4a'ya göre **KRİTİK**tir (Flash'a verilmez, çapraz security-review zorunlu).
 
 ## Asgari kontrol listesi (her seviyede)
 1. **Kart verisi sende durmaz.** Ödeme sağlayıcının barındırılan sayfası / iframe / SDK'sı (iyzico, PayTR, Stripe Checkout). Kart numarası API'ye hiç gelmez.
