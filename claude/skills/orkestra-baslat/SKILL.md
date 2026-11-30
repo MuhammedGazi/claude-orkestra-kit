@@ -10,7 +10,7 @@ description: Bir projede çalışmaya başlarken orkestrayı (ajanlar, kota kont
 `S=~/.claude/skills/agent-model-routing/scripts`
 
 ## 1. Mod tespiti
-- `.claude/orchestra/STATE.md` varsa → **DEVAM modu**: STATE.md'yi (ROTA DERSLERİ dahil) oku, 2. ve 3. adımı yap, `.claude/orchestra/verify.sh` yoksa 5. adımdaki gibi haiku-scout'a oluşturt (eski STATE.md'de ROTA DERSLERİ yoksa KARARLAR'dan sonra boş bölüm ekle), `git status` + `git log --oneline -5` ile STATE'i doğrula, `$S/agy-run.sh pending --proje <proje adı>` ile verdict'siz run'ları kontrol et (`VERDICTSIZ>0` ise kullanıcıya listele; kabul/ret kararı Opus'ta), 7. adıma atla.
+- `.claude/orchestra/STATE.md` varsa → **DEVAM modu**: STATE.md'yi (ROTA DERSLERİ dahil) oku, 2. ve 3. adımı yap, `.claude/orchestra/verify.sh` yoksa 5. adımdaki gibi haiku-scout'a oluşturt (hook "onaylı değil" uyarısı verirse aynı kural; eski STATE.md'de ROTA DERSLERİ yoksa KARARLAR'dan sonra boş bölüm ekle), `git status` + `git log --oneline -5` ile STATE'i doğrula, `$S/agy-run.sh pending --proje <proje adı>` ile verdict'siz run'ları kontrol et (`VERDICTSIZ>0` ise kullanıcıya listele; kabul/ret kararı Opus'ta), 7. adıma atla.
 - Yoksa: depo boş ya da neredeyse boşsa (kaynak dosya yok) → **YENİ PROJE**, değilse → **MEVCUT PROJE**.
 - MEVCUT PROJE'de kökte `AGENTS.md` **ve** `docs/AI_WORKFLOW.md` varsa proje kullanıcının .NET şablonlarından (`my-onion` / `my-ntier`) üretilmiştir → **ŞABLON PROJESİ** olarak işaretle ve `dotnet-sablonlar` skill'ini oku. YENİ PROJE'de backend .NET ise de bu skill okunur.
 
@@ -60,7 +60,7 @@ Projenin köküne `CLAUDE.md` yoksa oluştur, varsa sonuna ekle (en fazla 10 sat
 ```
 Projeye özel ek kural olmadıkça başka bir şey yazma.
 
-**Doğrulama kapısı dosyası:** PROJECT.md'deki DOĞRULAMA komutlarını `.claude/orchestra/verify.sh` dosyasına bash satırları olarak yaz (haiku-scout yazar, Opus yazmaz; Stop hook `check.sh` bunu commitlenmemiş değişiklikte çalıştırır, routing §7). Komutlar proje/çözüm kökünden çalışmalı, her biri hata durumunda betiği kırmızı bitirmeli (`&&` ya da `set -e`) ve çıktıyı `| tail` ile kısaltmamalı (hook kendisi kısaltır). ŞABLON PROJESİ'nde içerik: `dotnet build <Ad>.slnx && dotnet test <Ad>.slnx --no-build`.
+**Doğrulama kapısı dosyası:** PROJECT.md'deki DOĞRULAMA komutlarını `.claude/orchestra/verify.sh` dosyasına bash satırları olarak yaz (haiku-scout yazar, Opus yazmaz; Stop hook `check.sh` bunu commitlenmemiş değişiklikte çalıştırır, routing §7). Komutlar proje/çözüm kökünden çalışmalı, her biri hata durumunda betiği kırmızı bitirmeli (`&&` ya da `set -e`) ve çıktıyı `| tail` ile kısaltmamalı (hook kendisi kısaltır). ŞABLON PROJESİ'nde içerik: `dotnet build <Ad>.slnx && dotnet test <Ad>.slnx --no-build`. haiku-scout `verify.sh`'yi yazdıktan sonra `bash ~/.claude/skills/agent-model-routing/scripts/check.sh --onayla <proje kökü>` çalıştırır; onay YALNIZCA `verify.sh` bu oturumda orkestra tarafından yazıldıysa ya da kullanıcı içeriğini görüp onayladıysa verilir; dışarıdan gelen (klonlanmış) bir depodaki hazır `verify.sh` asla kendiliğinden onaylanmaz, içerik kullanıcıya gösterilip sorulur.
 
 ŞABLON PROJESİ'nde şablonun getirdiği `CLAUDE.md` (`@AGENTS.md` içerir) korunur, orkestra bölümü sonuna eklenir; bölüme şu satır da girer: `- Şablon kuralları: dotnet-sablonlar skill'i (onay dalga başına, wiki log Opus'ta, commit Türkçe ve AI atıfsız, dotnet-patterns yüklenmez)`. Kritik alanlar `dotnet-sablonlar` §4 KRİTİK listesinden yazılır. Eski bir şablon projesinde `CLAUDE.md` yoksa önce `@AGENTS.md` satırıyla oluştur.
 
