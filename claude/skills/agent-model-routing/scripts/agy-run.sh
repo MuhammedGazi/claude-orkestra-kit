@@ -194,16 +194,23 @@ hostpath() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -w -- "$1" 2>/dev/null
   else printf '%s\n' "$1"; fi
 }
-# Dosya yazan alt komutlar (attach-diff, split-plan, install-hooks) için izinli hedef denetimi.
-# $1=hedef yol, $2=md|file|dir|hooks, $3=hooks klasörü (yalnız hooks modunda).
+# Dosya yazan alt komutlar (attach-diff, split-plan, install-hooks, run/consult/swarm) için izinli hedef denetimi.
+# $1=hedef yol, $2=md|file|dir|hooks, $3=git common-dir (yalnız hooks modunda).
 guard_write_target() {
-  local gw_raw="${1:-}" gw_mode="${2:-md}" gw_hooks="${3:-}"
+  local gw_raw="${1:-}" gw_mode="${2:-md}" gw_hooks="${3:-}" gw_s
   [ -n "$gw_raw" ] || die "izinli klasör dışına yazma reddedildi: $gw_raw"
+  gw_s="${gw_raw//\\//}"
+  while [ "${#gw_s}" -gt 1 ] && [ "${gw_s%/}" != "$gw_s" ] && ! [[ "$gw_s" =~ ^[A-Za-z]:/$ ]]; do gw_s="${gw_s%/}"; done
+  [ -L "$gw_s" ] && die "izinli klasör dışına yazma reddedildi: $gw_raw"
   command -v node >/dev/null 2>&1 || die "node bulunamadı."
   local gw_target gw_tp="" gw_tl="" gw_gtop="" gw_hh=""
   gw_target="$(hostpath "$gw_raw")" || die "izinli klasör dışına yazma reddedildi: $gw_raw"
   if [ "$gw_mode" = "hooks" ]; then
     [ -n "$gw_hooks" ] || die "izinli klasör dışına yazma reddedildi: $gw_raw"
+    gw_s="${gw_hooks//\\//}"
+    while [ "${#gw_s}" -gt 1 ] && [ "${gw_s%/}" != "$gw_s" ] && ! [[ "$gw_s" =~ ^[A-Za-z]:/$ ]]; do gw_s="${gw_s%/}"; done
+    [ -L "$gw_s" ] && die "izinli klasör dışına yazma reddedildi: $gw_raw"
+    [ -L "$gw_s/hooks" ] && die "izinli klasör dışına yazma reddedildi: $gw_raw"
     gw_hh="$(hostpath "$gw_hooks")" || die "izinli klasör dışına yazma reddedildi: $gw_raw"
   else
     gw_tp="$(hostpath "$(dirname -- "$TASKS_DIR")")" || gw_tp=""
@@ -217,8 +224,14 @@ guard_write_target() {
   fi
   node -e '
     const fs = require("fs"), path = require("path");
-    const [mode, targetRaw, tasksParentRaw, tasksLeaf, gitTopRaw, hooksRaw] = process.argv.slice(1);
+    const [mode, targetRaw, tasksParentRaw, tasksLeaf, gitTopRaw, hooksRaw, rawArg] = process.argv.slice(1);
     const isWin = process.platform === "win32";
+    const hasBadColon = p => {
+      if (!p) return false;
+      const s = p.replace(/^[a-zA-Z]:(?=[\\/])/, "");
+      return s.includes(":") || s.includes("\uf03a");
+    };
+    if (hasBadColon(rawArg) || hasBadColon(targetRaw)) process.exit(2);
     const norm = p => {
       let r = p.replace(/\\/g, "/");
       if (isWin) r = r.replace(/^\/\/\?\/unc\//i, "//").replace(/^\/\/\?\//, "").toLowerCase();
@@ -236,8 +249,9 @@ guard_write_target() {
       catch (e) { if (e && (e.code === "ENOENT" || e.code === "ENOTDIR")) return null; throw e; }
     };
     const canonPath = (raw, mustBeDir) => {
+      if (hasBadColon(raw)) return null;
       const t = cleanRaw(raw);
-      if (!t || /^[a-zA-Z]:(?![\\/])/.test(t)) return null;
+      if (!t || /^[a-zA-Z]:(?![\\/])/.test(t) || hasBadColon(t)) return null;
       const st = lstatOrNull(t);
       if (st) {
         if (st.isSymbolicLink()) return null;
@@ -300,17 +314,14 @@ guard_write_target() {
       return norm(curDisk);
     };
     if (mode === "hooks") {
-      const canonHooks = canonPath(hooksRaw, true);
+      if (hasBadColon(hooksRaw)) process.exit(2);
+      const cTrim = cleanRaw(hooksRaw);
+      const cSt = lstatOrNull(cTrim);
+      if (!cSt || cSt.isSymbolicLink() || !cSt.isDirectory()) process.exit(2);
+      const canonHooks = canonAllowedRoot(cTrim, ["hooks"]);
       if (!canonHooks) process.exit(2);
-      const hTrim = cleanRaw(hooksRaw);
-      if (!lstatOrNull(hTrim)) {
-        const idx = Math.max(hTrim.lastIndexOf("/"), hTrim.lastIndexOf("\\"));
-        const hp = idx > 0 ? hTrim.slice(0, idx) : ".";
-        const hpst = lstatOrNull(hp);
-        if (hpst && hpst.isSymbolicLink()) process.exit(2);
-      }
       const canonDst = canonPath(targetRaw, false);
-      if (!canonDst) process.exit(2);
+      if (!canonDst || hasBadColon(canonDst)) process.exit(2);
       const dstSt = lstatOrNull(cleanRaw(targetRaw));
       if (dstSt && !dstSt.isFile()) process.exit(2);
       if (canonDst !== canonHooks.replace(/\/+$/, "") + "/commit-msg") process.exit(2);
@@ -323,14 +334,37 @@ guard_write_target() {
     if (rGit) roots.push(rGit);
     if (!roots.length) process.exit(2);
     const canon = canonPath(targetRaw, mode === "dir");
-    if (!canon) process.exit(2);
+    if (!canon || hasBadColon(canon)) process.exit(2);
     if (mode === "md" && (!/\.md$/i.test(cleanRaw(targetRaw)) || !/\.md$/i.test(canon))) process.exit(2);
     const ok = mode === "dir"
       ? roots.some(r => canon === r || canon.startsWith(r + "/"))
       : roots.some(r => canon.startsWith(r + "/"));
     process.exit(ok ? 0 : 2);
-  ' "$gw_mode" "$gw_target" "$gw_tp" "$gw_tl" "$gw_gtop" "$gw_hh" 2>/dev/null \
+  ' "$gw_mode" "$gw_target" "$gw_tp" "$gw_tl" "$gw_gtop" "$gw_hh" "$gw_raw" 2>/dev/null \
     || die "izinli klasör dışına yazma reddedildi: $gw_raw"
+}
+guard_sidecar_symlinks() {
+  local sf hp existing=()
+  for sf in "$1.base" "$1.out.json" "$1.err.log" "$1.out.txt" "$1.patch" "$1.patch.applied" "$1.files"; do
+    if [ -L "$sf" ] || [ -d "$sf" ]; then
+      die "izinli klasör dışına yazma reddedildi: $sf"
+    fi
+    if [ -e "$sf" ]; then
+      hp="$(hostpath "$sf")" || die "izinli klasör dışına yazma reddedildi: $sf"
+      existing+=("$hp")
+    fi
+  done
+  if [ "${#existing[@]}" -gt 0 ]; then
+    node -e '
+      const fs = require("fs");
+      for (const p of process.argv.slice(1)) {
+        try {
+          const st = fs.lstatSync(p);
+          if (st.isSymbolicLink() || !st.isFile()) process.exit(2);
+        } catch (e) { if (!e || e.code !== "ENOENT") process.exit(2); }
+      }
+    ' "${existing[@]}" 2>/dev/null || die "izinli klasör dışına yazma reddedildi: $1"
+  fi
 }
 sha_of() { sha256sum 2>/dev/null < "$1" | cut -d' ' -f1; }
 # Sekme/CR/LF → boşluk (TSV ve ';' ayraçlı not için tek satır).
@@ -574,18 +608,18 @@ if [ "$cmd" = "attach-diff" ]; then
   ad_max=15360; [ "${AGY_DIFF_BUYUK:-}" = "1" ] && ad_max=28000   # inceleme parçası ≤15 KB; bilinçli istisna AGY_DIFF_BUYUK=1
   [ "$ad_new" -le "$ad_max" ] || die "Sonuç dosya $ad_new bayt (> $ad_max): diff'i modül başına böl, her modül için ayrı görev/inceleme dosyası kullan (bilinçli istisna: AGY_DIFF_BUYUK=1 → 28000)."
   ad_sha="$(sha_of "$adt")"; ad_bak="$(mktemp)"
-  cp -f "$adt" "$ad_bak" || { rm -f "$ad_bak"; die "Yedek alınamadı."; }
+  cp -f -- "$adt" "$ad_bak" || { rm -f -- "$ad_bak"; die "Yedek alınamadı."; }
   # Ekleme başarısızsa (yazma hatası) ya da sonuç boyutu/başı beklenenle uyuşmazsa eski içerik geri yüklenir, exit 1.
   ad_ok=1
-  { printf '%s' "$ad_hdr"; cat "$add"; } 2>/dev/null >> "$adt" || ad_ok=0
+  { printf '%s' "$ad_hdr"; cat -- "$add"; } 2>/dev/null >> "$adt" || ad_ok=0
   [ "$ad_ok" -eq 1 ] && [ "$(wc -c < "$adt" 2>/dev/null | tr -d '[:space:]')" = "$ad_new" ] || ad_ok=0
-  [ "$ad_ok" -eq 1 ] && [ "$(head -c "$ad_old" "$adt" 2>/dev/null | sha256sum | cut -d' ' -f1)" = "$ad_sha" ] || ad_ok=0
+  [ "$ad_ok" -eq 1 ] && [ "$(head -c "$ad_old" -- "$adt" 2>/dev/null | sha256sum | cut -d' ' -f1)" = "$ad_sha" ] || ad_ok=0
   if [ "$ad_ok" -ne 1 ]; then
-    cp -f "$ad_bak" "$adt" 2>/dev/null || cat "$ad_bak" > "$adt" 2>/dev/null
-    rm -f "$ad_bak"
+    cp -f -- "$ad_bak" "$adt" 2>/dev/null || cat -- "$ad_bak" > "$adt" 2>/dev/null
+    rm -f -- "$ad_bak"
     echo "HATA: diff eklenemedi ya da ekleme sonrası görev dosyası beklenenle uyuşmadı (yazma hatası?); eski içerik geri yüklenmeye çalışıldı." >&2; exit 1
   fi
-  rm -f "$ad_bak"
+  rm -f -- "$ad_bak"
   echo "== attach-diff: $(basename -- "$adt") $ad_old → $ad_new bayt (başlık/içerik korundu)"
   exit 0
 fi
@@ -595,29 +629,32 @@ if [ "$cmd" = "install-hooks" ]; then
   ih_repo=""; ih_force=0
   for a in "$@"; do case "$a" in --force) ih_force=1 ;; *) [ -z "$ih_repo" ] && ih_repo="$a" || die "Kullanım: agy-run.sh install-hooks [repo-dizini] [--force]" ;; esac; done
   [ -n "$ih_repo" ] || ih_repo="."
-  [ -d "$ih_repo" ] || die "Dizin yok: $ih_repo"
-  ih_repo="$(winpath "$ih_repo")"   # MSYS_NO_PATHCONV açık: git.exe Windows yolu ister
+  [ -d "${ih_repo//\\//}" ] || die "Dizin yok: $ih_repo"
+  ih_repo="$(winpath "$ih_repo")" || die "Dizin çözülemedi: $ih_repo"   # MSYS_NO_PATHCONV açık: git.exe Windows yolu ister
   ih_src="$DIR/hooks/commit-msg"
   [ -f "$ih_src" ] || die "Kanca kaynağı yok: $ih_src"
   ih_top="$(git -C "$ih_repo" rev-parse --show-toplevel 2>/dev/null)" || die "Git deposu değil: $ih_repo"
   ih_top="${ih_top%$'\r'}"
-  # core.hooksPath ve git worktree uyumlu: kancalar dizini git'ten sorulur (ortak .git/hooks ya da yapılandırılmış yol)
-  ih_hd="$(git -C "$ih_repo" rev-parse --git-path hooks 2>/dev/null)" || die "Kancalar dizini bulunamadı: $ih_repo"
-  ih_hd="${ih_hd%$'\r'}"
-  [ -n "$ih_hd" ] || die "Kancalar dizini bulunamadı: $ih_repo"
-  case "$ih_hd" in /*|[A-Za-z]:*) ;; *) ih_hd="$ih_repo/$ih_hd" ;; esac   # göreli yol -C dizinine göredir
-  ih_hook_name="commit-msg"
-  ih_dst="$ih_hd/$ih_hook_name"
-  guard_write_target "$ih_dst" hooks "$ih_hd"
+  ih_hp="$(git -C "$ih_repo" config --get core.hooksPath 2>/dev/null || true)"
+  ih_hp="${ih_hp%$'\r'}"
+  [ -z "$ih_hp" ] || die "core.hooksPath ayarlı; kanca kurulmadı"
+  ih_cdir="$(git -C "$ih_repo" rev-parse --git-common-dir 2>/dev/null)" || die "Git ortak dizini bulunamadı: $ih_repo"
+  ih_cdir="${ih_cdir%$'\r'}"
+  ih_cdir="${ih_cdir//\\//}"
+  [ -n "$ih_cdir" ] || die "Git ortak dizini bulunamadı: $ih_repo"
+  case "$ih_cdir" in /*|[A-Za-z]:*) ;; *) ih_cdir="$ih_repo/$ih_cdir" ;; esac   # göreli yol -C dizinine göredir
+  ih_hd="$ih_cdir/hooks"
+  ih_dst="$ih_hd/commit-msg"
+  guard_write_target "$ih_dst" hooks "$ih_cdir"
   if [ "$ih_force" -ne 1 ] && { [ ! -f "$ih_top/AGENTS.md" ] || [ ! -f "$ih_top/docs/AI_WORKFLOW.md" ]; }; then
     die "Şablon projesi değil (kökte AGENTS.md ve docs/AI_WORKFLOW.md yok): kanca kurulmadı. Yine de kurmak için --force."
   fi
   if [ -f "$ih_dst" ] && ! grep -q '# orkestra-commit-msg' "$ih_dst"; then
     die "Var olan commit-msg kancası orkestra işaretini taşımıyor; üzerine yazılmadı: $ih_dst"
   fi
-  mkdir -p "$ih_hd" || die "Kancalar dizini oluşturulamadı: $ih_hd"
-  guard_write_target "$ih_dst" hooks "$ih_hd"
-  cp -f "$ih_src" "$ih_dst" || die "Kanca kopyalanamadı: $ih_dst"
+  mkdir -p -- "$ih_hd" || die "Kancalar dizini oluşturulamadı: $ih_hd"
+  guard_write_target "$ih_dst" hooks "$ih_cdir"
+  cp -f -- "$ih_src" "$ih_dst" || die "Kanca kopyalanamadı: $ih_dst"
   chmod +x "$ih_dst" 2>/dev/null || echo "UYARI: kanca çalıştırılabilir yapılamadı (chmod): $ih_dst" >&2
   echo "== commit-msg kancası kuruldu: $ih_dst"
   exit 0
@@ -635,15 +672,15 @@ if [ "$cmd" = "split-plan" ]; then
   done
   command -v node >/dev/null 2>&1 || die "node bulunamadı (split-plan node ister)."
   sp_out_check="$sp_out"
-  [ -n "$sp_out_check" ] || sp_out_check="$(dirname -- "$sp_plan")"
+  [ -n "$sp_out_check" ] || sp_out_check="$(dirname -- "${sp_plan//\\//}")"
   guard_write_target "$sp_plan" md
   [ "$sp_brief" = "-" ] || guard_write_target "$sp_brief" file
   guard_write_target "$sp_out_check" dir
-  [ -f "$sp_plan" ] || die "Plan dosyası yok: $sp_plan"
-  [ "$sp_brief" = "-" ] || [ -f "$sp_brief" ] || die "Brief dosyası yok: $sp_brief"
+  [ -f "${sp_plan//\\//}" ] || die "Plan dosyası yok: $sp_plan"
+  [ "$sp_brief" = "-" ] || [ -f "${sp_brief//\\//}" ] || die "Brief dosyası yok: $sp_brief"
   sp_plan="$(winpath "$sp_plan")" || die "Plan yolu çözülemedi: $sp_plan"
   [ "$sp_brief" = "-" ] || sp_brief="$(winpath "$sp_brief")" || die "Brief yolu çözülemedi: $sp_brief"
-  if [ -z "$sp_out" ]; then sp_out="$(dirname "$sp_plan")"; else mkdir -p "$sp_out" || die "Çıktı dizini açılamadı: $sp_out"; sp_out="$(winpath "$sp_out")"; fi
+  if [ -z "$sp_out" ]; then sp_out="$(dirname -- "$sp_plan")"; else mkdir -p -- "${sp_out//\\//}" || die "Çıktı dizini açılamadı: $sp_out"; sp_out="$(winpath "$sp_out")" || die "Çıktı dizini çözülemedi: $sp_out"; fi
   guard_write_target "$sp_out" dir
   sp_js="$(mktemp)" || die "geçici dosya açılamadı"
   cat > "$sp_js" <<'JSEOF'
@@ -798,8 +835,8 @@ console.log("DOSYA_SAYISI=" + count);
 console.log("TIER_ATILDI=" + dropped);
 console.log("PLAN_GECERLI=1");
 JSEOF
-  node "$(winpath "$(dirname "$sp_js")")/$(basename "$sp_js")" "$sp_plan" "$sp_brief" "$sp_out"; sp_rc=$?
-  rm -f "$sp_js"
+  node "$(winpath "$(dirname -- "$sp_js")")/$(basename -- "$sp_js")" "$sp_plan" "$sp_brief" "$sp_out"; sp_rc=$?
+  rm -f -- "$sp_js"
   exit "$sp_rc"
 fi
 
@@ -897,8 +934,9 @@ ARCH=""; ARCH_OUT="-"; AGY_RAN=0; sonuc_basildi=0; p_e3="-"; secs=0; result=2; R
 task=""; out=""; err=""
 archive_copy() {
   { [ -n "$ARCH" ] && [ "$AGY_RAN" -eq 1 ]; } || return 0
-  cp -f "$out" "$ARCH.out.txt" 2>/dev/null; cp -f "$err" "$ARCH.err.log" 2>/dev/null
-  if [ "${AGY_JSON:-1}" != "0" ] && [ -f "$task.out.json" ]; then cp -f "$task.out.json" "$ARCH.out.json" 2>/dev/null; fi
+  [ -f "$out" ] && [ ! -L "$out" ] && cp -f -- "$out" "$ARCH.out.txt" 2>/dev/null
+  [ -f "$err" ] && [ ! -L "$err" ] && cp -f -- "$err" "$ARCH.err.log" 2>/dev/null
+  if [ "${AGY_JSON:-1}" != "0" ] && [ -f "$task.out.json" ] && [ ! -L "$task.out.json" ]; then cp -f -- "$task.out.json" "$ARCH.out.json" 2>/dev/null; fi
   return 0
 }
 on_exit() {
@@ -928,7 +966,10 @@ case "$cmd" in
   *) die "Kullanım: agy-run.sh run [--worktree] <tier> <task> | consult <task> [tier] | swarm --worktree <şef-tier> <brief> | rollback <task> | verdict <görev> kabul|ret|duzeltme [seçenekler] | status <görev> | pending | split-plan <plan.md> | attach-diff <görev> <diff> | install-hooks [repo] | usage | permcheck | which" ;;
 esac
 [ -f "${task//\\//}" ] || die "Görev dosyası yok: $task"
+[ -L "${task//\\//}" ] && die "izinli klasör dışına yazma reddedildi: $task"
 task="$(canon_file "$task")" || die "Görev dosyası yolu çözülemedi: $task"   # kanonik: mutlak, / ayraçlı (attempts/verdict eşlemesi)
+guard_write_target "$task" md
+guard_sidecar_symlinks "$task"
 if [ "$cmd" = "swarm" ]; then
   case "$tier" in
     neon|neon-high)     slug="gemini-pro-orchestrator-neon" ;;
@@ -1021,7 +1062,7 @@ done
 ARCH_OUT="$ARCH.out.txt"
 
 out="$task.out.txt"; err="$task.err.log"
-prompt="$(cat "$task")"
+prompt="$(cat -- "$task")"
 [ "$mode" = "consult" ] && prompt="SADECE DANIŞMA: Hiçbir dosyayı değiştirme, komut çalıştırma. Yalnızca görüşünü yaz.
 
 $prompt"
@@ -1061,6 +1102,7 @@ run_agy "$rawout" "$err" -p "$prompt" --model "$slug" ${agy_mode[@]+"${agy_mode[
 secs=$(( $(date +%s) - start ))
 p_token="?"
 if [ "$rawout" != "$out" ]; then
+  if [ -L "$out" ] || [ -d "$out" ]; then die "izinli klasör dışına yazma reddedildi: $out"; fi
   nodeout="$(node -e '
 const fs=require("fs");let t=fs.readFileSync(process.argv[1],"utf8");
 const tryp=s=>{try{const o=JSON.parse(s);return(o&&typeof o==="object")?o:null}catch(e){return null}};
@@ -1078,7 +1120,7 @@ process.stdout.write((u.input_tokens===undefined&&u.output_tokens===undefined?"?
 ' "$rawout" "$out" 2>/dev/null)"; nrc=$?
   case "$nrc" in
     0) p_token="$(printf '%s\n' "$nodeout" | sed -n 1p)"; p_jstat="$(printf '%s\n' "$nodeout" | sed -n 2p)" ;;
-    4) cp -f "$rawout" "$out" 2>/dev/null || : > "$out"; p_jstat="plain" ;;
+    4) cp -f -- "$rawout" "$out" 2>/dev/null || : > "$out"; p_jstat="plain" ;;
     *) : > "$out"; p_jstat="parse" ;;
   esac
   [ -n "$p_token" ] || p_token="?"
@@ -1106,11 +1148,13 @@ fi
 # Worktree modu: sonucu yama olarak al, ana ağaca uygula, worktree'yi kaldır.
 wt_note=""
 if [ -n "$wt" ]; then
+  if [ -L "$task.patch" ] || [ -d "$task.patch" ]; then cd "$root" 2>/dev/null || true; git worktree remove --force "$wt" >/dev/null 2>&1 || true; die "izinli klasör dışına yazma reddedildi: $task.patch"; fi
   git add -A -- . ':(exclude).claude' >/dev/null 2>&1
   git diff --cached --binary HEAD -- . ':(exclude).claude' > "$task.patch"
   cd "$root" || die "Depo köküne dönülemedi."
   if [ "$result" -eq 0 ] && [ -s "$task.patch" ]; then
     if git apply --check --whitespace=nowarn "$task.patch" 2>/dev/null && git apply --whitespace=nowarn "$task.patch"; then
+      if [ -L "$task.patch.applied" ] || [ -d "$task.patch.applied" ]; then git worktree remove --force "$wt" >/dev/null 2>&1 || true; die "izinli klasör dışına yazma reddedildi: $task.patch.applied"; fi
       touch "$task.patch.applied"; wt_note="yama ana ağaca uygulandı"
     else
       wt_note="YAMA UYGULANAMADI (çakışma). Yama: $task.patch — elle uygula ya da yeniden devret"; result=3
@@ -1123,6 +1167,7 @@ fi
 
 # Normal run: rollback envanteri (ağaç başta temizdi; bu liste görevin dokunduğu dosyalardır).
 if [ "$mode" = "accept-edits" ] && [ -z "$wt" ]; then
+  if [ -L "$task.files" ] || [ -d "$task.files" ]; then die "izinli klasör dışına yazma reddedildi: $task.files"; fi
   git status --porcelain -- . ':(exclude).claude' > "$task.files"
 fi
 

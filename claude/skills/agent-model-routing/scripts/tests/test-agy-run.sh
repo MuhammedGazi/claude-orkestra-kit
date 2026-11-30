@@ -32,7 +32,7 @@ BGPIDS=()
 cleanup() { local p; for p in ${BGPIDS[@]+"${BGPIDS[@]}"}; do kill "$p" 2>/dev/null; done; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T" "$AT_SUB" "$AT_EVIL"; [ "$AT_EXISTED" -eq 1 ] || rmdir /tmp/agy-tasks 2>/dev/null; }
 trap 'exit 130' INT; trap 'exit 143' TERM; trap cleanup EXIT
 
-REPO="$T/proje ç"; TASKS="$T/görev dosyaları ç"; STATE="$T/durum ç"
+REPO="$T/proje ç"; TASKS="$REPO/.claude/tasks/görev dosyaları ç"; STATE="$T/durum ç"
 mkdir -p "$REPO" "$TASKS" "$STATE"
 git -C "$REPO" init -q 2>/dev/null
 echo "readme" > "$REPO/README.md"
@@ -667,15 +667,15 @@ ar install-hooks "$T/wt ç 5" --force
 check "m15 worktree içinde install-hooks exit 0" eq "$RC" 0
 check "m15b kanca ORTAK .git/hooks altında" test -f "$R5/.git/hooks/commit-msg"
 check "m15c worktrees/<ad>/hooks altına yazılmadı" eq "$(ls "$R5/.git/worktrees"/*/hooks/commit-msg 2>/dev/null | wc -l | tr -d '[:space:]')" 0
-# core.hooksPath (mutlak ve göreli)
+# core.hooksPath ayarlıysa kurulum reddedilir (mutlak ve göreli)
 R6="$T/repo ç 6"; mkdir -p "$R6"; git -C "$R6" init -q 2>/dev/null
 HP="$(cd "$T" && pwd -W)/hp ç"; git -C "$R6" config core.hooksPath "$HP"
 ar install-hooks "$R6" --force
-check "m16 core.hooksPath (mutlak) altına kurulur" eq "$RC$(test -f "$HP/commit-msg" && echo ok)" 0ok
+check "m16 core.hooksPath (mutlak) reddedilir (exit 2, dışarıda dosya yok)" eq "$RC$(has "$ERR" 'HATA: core.hooksPath ayarlı; kanca kurulmadı' && echo ok)$([ ! -e "$HP/commit-msg" ] && echo ok)" 2okok
 check "m16b varsayılan .git/hooks'a yazılmadı" test ! -f "$R6/.git/hooks/commit-msg"
 R7="$T/repo ç 7"; mkdir -p "$R7"; git -C "$R7" init -q 2>/dev/null; git -C "$R7" config core.hooksPath .githooks
 ar install-hooks "$R7" --force
-check "m17 core.hooksPath (göreli) repo köküne göre kurulur" eq "$RC$(test -f "$R7/.githooks/commit-msg" && echo ok)" 0ok
+check "m17 core.hooksPath (göreli) reddedilir (exit 2, dosya yok)" eq "$RC$(has "$ERR" 'HATA: core.hooksPath ayarlı; kanca kurulmadı' && echo ok)$([ ! -e "$R7/.githooks/commit-msg" ] && echo ok)" 2okok
 # kopyalama/mkdir hatası → exit 2 (başarı mesajı yok)
 R8="$T/repo ç 8"; mkdir -p "$R8"; git -C "$R8" init -q 2>/dev/null; rm -rf "$R8/.git/hooks"; echo x > "$R8/.git/hooks"
 ar install-hooks "$R8" --force
@@ -741,15 +741,17 @@ ar attach-diff "$REPO/.claude/tasks/../kacis.md" "$T/fark ç/f.diff"
 check "r4 attach-diff ../ ile kaçış reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
 check "r4b ../ kaçış hedefi dosya değişmedi" eq "$(sha256sum < "$REPO/.claude/kacis.md" | cut -d' ' -f1)" "$KC_SHA"
 ar attach-diff "$AT_SUB/../../kacis-tmp-$$.md" "$T/fark ç/f.diff"
-check "r4c attach-diff /tmp/agy-tasks üzerinden ../ kaçışı reddedilir" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+check "r4c attach-diff /tmp/agy-tasks üzerinden ../ kaçışı reddedilir ve dosya oluşmaz" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)$([ ! -e "/tmp/kacis-tmp-$$.md" ] && echo ok)" 2okok
 printf 'kardes\n' > "$AT_EVIL/evil.md"
 EV_SHA="$(sha256sum < "$AT_EVIL/evil.md" | cut -d' ' -f1)"
 ar attach-diff "$AT_EVIL/evil.md" "$T/fark ç/f.diff"
 check "r5 agy-tasks-evil kardeş klasörü reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
 check "r5b agy-tasks-evil altındaki dosya değişmedi" eq "$(sha256sum < "$AT_EVIL/evil.md" | cut -d' ' -f1)" "$EV_SHA"
 printf 'kardes2\n' > "$REPO/.claude/tasks-evil/evil.md"
+EV2_SHA="$(sha256sum < "$REPO/.claude/tasks-evil/evil.md" | cut -d' ' -f1)"
 ar attach-diff "$REPO/.claude/tasks-evil/evil.md" "$T/fark ç/f.diff"
 check "r5c .claude/tasks-evil kardeş klasörü reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+check "r5d .claude/tasks-evil altındaki dosya değişmedi" eq "$(sha256sum < "$REPO/.claude/tasks-evil/evil.md" | cut -d' ' -f1)" "$EV2_SHA"
 printf 'metin\n' > "$FTASKS/hedef.txt"
 TX_SHA="$(sha256sum < "$FTASKS/hedef.txt" | cut -d' ' -f1)"
 ar attach-diff "$FTASKS/hedef.txt" "$T/fark ç/f.diff"
@@ -766,8 +768,9 @@ check "r8b split-plan izinli klasör dışındaki --brief reddedilir (exit 2)" e
 ar split-plan "$PD/ornek-plan.md" --brief "$PD/brief.md" --out "$T/dis-cikti"
 check "r8c split-plan izinli klasör dışındaki --out reddedilir ve klasör açılmaz (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)$([ ! -e "$T/dis-cikti" ] && echo ok)" 2okok
 cp "$PD/ornek-plan.md" "$FTASKS/ornek-plan.txt"
+OR_SHA="$(sha256sum < "$FTASKS/ornek-plan.txt" | cut -d' ' -f1)"
 ar split-plan "$FTASKS/ornek-plan.txt" --out "$FTASKS/sp-out3"
-check "r8d split-plan .md olmayan plan reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+check "r8d split-plan .md olmayan plan reddedilir ve çıktı/plan değişmez (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)$([ ! -e "$FTASKS/sp-out3" ] && echo ok)$(eq "$(sha256sum < "$FTASKS/ornek-plan.txt" | cut -d' ' -f1)" "$OR_SHA" && echo ok)" 2okokok
 R9="$T/repo ç guard"; mkdir -p "$R9/docs"; git -C "$R9" init -q 2>/dev/null; echo a > "$R9/AGENTS.md"; echo b > "$R9/docs/AI_WORKFLOW.md"
 ar install-hooks "$R9"
 check "r9 install-hooks geçici depoda .git/hooks/commit-msg oluşturur (exit 0)" eq "$RC$(test -f "$R9/.git/hooks/commit-msg" && echo ok)" 0ok
@@ -778,7 +781,58 @@ if node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], "junctio
   check "r10 install-hooks symlink/junction hooks klasörünü reddeder (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
   check "r10b symlink hedefine commit-msg yazılmadı" test ! -e "$T/dis-hooks/commit-msg"
   node -e 'require("fs").unlinkSync(process.argv[1])' "$TW/repo ç sym/.git/hooks" 2>/dev/null || rm -rf "$R10/.git/hooks" 2>/dev/null
+else
+  echo "SKIP: r10/r10b junction/symlink oluşturulamadı"
 fi
+DIS_GOREV="$T/ev ç/dis-gorev.md"
+printf '%s\n' "$BASE" > "$DIS_GOREV"
+DIS_SHA="$(sha256sum < "$DIS_GOREV" | cut -d' ' -f1)"
+fake 0 "ok"
+ar consult "$DIS_GOREV" carbon-medium
+check "r11 consult izinli kök dışı görev dosyasıyla exit 2" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+check "r11b consult reddi sonrası görev yanında yan dosya yok" eq "$(ls "$DIS_GOREV".* 2>/dev/null | wc -l | tr -d '[:space:]')$(eq "$(sha256sum < "$DIS_GOREV" | cut -d' ' -f1)" "$DIS_SHA" && echo ok)" 0ok
+ar run hydrogen-low "$DIS_GOREV"
+check "r11c run izinli kök dışı görev dosyasıyla exit 2" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+check "r11d run reddi sonrası görev yanında yan dosya yok" eq "$(ls "$DIS_GOREV".* 2>/dev/null | wc -l | tr -d '[:space:]')" 0
+ar swarm --worktree carbon-high "$DIS_GOREV"
+check "r11e swarm izinli kök dışı görev dosyasıyla exit 2" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+check "r11f swarm reddi sonrası görev yanında yan dosya yok" eq "$(ls "$DIS_GOREV".* 2>/dev/null | wc -l | tr -d '[:space:]')" 0
+printf '%s\n' "$BASE" > "$FTASKS/sym-yan.md"
+printf 'koru\n' > "$T/ev ç/yan-hedef.txt"
+YH_SHA="$(sha256sum < "$T/ev ç/yan-hedef.txt" | cut -d' ' -f1)"
+FTW="$(cd "$FTASKS" && { pwd -W 2>/dev/null || pwd; })"
+if node -e 'const fs=require("fs"); try{fs.symlinkSync(process.argv[1],process.argv[2],"file")}catch(_){fs.symlinkSync(process.argv[3],process.argv[2],"junction")}' "$TW/ev ç/yan-hedef.txt" "$FTW/sym-yan.md.out.txt" "$TW/dis-hooks" 2>/dev/null; then
+  ar consult "$FTASKS/sym-yan.md" carbon-medium
+  check "r11g symlink yan dosya varsa consult reddeder (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+  check "r11h symlink yan dosya hedefi değişmedi" eq "$(sha256sum < "$T/ev ç/yan-hedef.txt" | cut -d' ' -f1)" "$YH_SHA"
+  node -e 'require("fs").unlinkSync(process.argv[1])' "$FTW/sym-yan.md.out.txt" 2>/dev/null || rm -f "$FTASKS/sym-yan.md.out.txt" 2>/dev/null
+else
+  echo "SKIP: r11g/r11h yan dosya symlink/junction oluşturulamadı"
+fi
+R11="$T/repo ç hp"; mkdir -p "$R11/docs" "$T/dis-hp"; git -C "$R11" init -q 2>/dev/null
+echo a > "$R11/AGENTS.md"; echo b > "$R11/docs/AI_WORKFLOW.md"
+git -C "$R11" config core.hooksPath "$TW/dis-hp"
+ar install-hooks "$R11"
+check "r12 install-hooks core.hooksPath ayarlı depoda exit 2" eq "$RC$(has "$ERR" 'HATA: core.hooksPath ayarlı; kanca kurulmadı' && echo ok)" 2ok
+check "r12b core.hooksPath dış klasörde commit-msg yok" test ! -e "$T/dis-hp/commit-msg"
+mkdir -p "$FTASKS/bs plan ç"
+cp "$PD/ornek-plan.md" "$FTASKS/bs plan ç/ornek-plan.md"
+if command -v cygpath >/dev/null 2>&1; then
+  BS_PLAN="$(cygpath -w "$FTASKS/bs plan ç/ornek-plan.md")"
+  ar split-plan "$BS_PLAN"
+  check "r13 split-plan ters eğik çizgili izinli plan yolu (--out'suz) kabul (exit 0)" eq "$RC$(has "$OUT" 'DOSYA_SAYISI=2' && echo ok)$(ls "$FTASKS/bs plan ç"/ornek-T1.md "$FTASKS/bs plan ç"/ornek-T2.md 2>/dev/null | wc -l | tr -d '[:space:]')" 0ok2
+  BS_DIS="$(cygpath -w "$T/dis plan ç/ornek-plan.md")"
+  ar split-plan "$BS_DIS"
+  check "r13b split-plan ters eğik çizgili dış plan yolu reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)$([ ! -e "$T/dis plan ç/ornek-T1.md" ] && echo ok)" 2okok
+else
+  echo "SKIP: r13/r13b cygpath yok (Windows ters eğik çizgili yol testi)"
+fi
+printf 'ads koruma\n' > "$FTASKS/ads.md"
+ADS_SHA="$(sha256sum < "$FTASKS/ads.md" | cut -d' ' -f1)"
+ar attach-diff "$FTASKS/ads.md:gizli.md" "$T/fark ç/f.diff"
+check "r14 attach-diff ':' içeren hedef (NTFS ADS) reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)$(eq "$(sha256sum < "$FTASKS/ads.md" | cut -d' ' -f1)" "$ADS_SHA" && echo ok)" 2okok
+ar split-plan "$PD/ornek-plan.md" --out "$FTASKS/ads:cikti"
+check "r14b split-plan ':' içeren --out reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)$([ ! -e "$FTASKS/ads:cikti" ] && echo ok)" 2okok
 
 # gerçek nabız dosyalarına YAZILMADI
 SHA_AFTER="$(real_sha)"
