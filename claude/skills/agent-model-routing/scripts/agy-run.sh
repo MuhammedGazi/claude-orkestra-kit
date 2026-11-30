@@ -886,9 +886,12 @@ if [ "$cmd" = "rollback" ]; then
   task="${1:-}"; yes="${2:-}"
   [ -n "$task" ] || die "Kullanım: agy-run.sh rollback <görev> [--yes]"
   [ -z "$yes" ] || [ "$yes" = "--yes" ] || die "Bilinmeyen argüman: $yes (yalnızca --yes)"
-  [ -f "$task" ] || die "Görev dosyası yok: $task"
-  task="$(cd "$(dirname "$task")" && { pwd -W 2>/dev/null || pwd; })/$(basename "$task")"
-  rb_log() { printf '%s\trollback\t-\t-\t0\t0\t%s\t%s\n' "$(date +%s)" "$1" "$(basename "$task")" >> "$LOG"; }
+  [ -f "${task//\\//}" ] || die "Görev dosyası yok: $task"
+  [ -L "${task//\\//}" ] && die "izinli klasör dışına yazma reddedildi: $task"
+  task="$(canon_file "$task")" || die "Görev dosyası yolu çözülemedi: $task"
+  guard_write_target "$task" md
+  guard_sidecar_symlinks "$task"
+  rb_log() { printf '%s\trollback\t-\t-\t0\t0\t%s\t%s\n' "$(date +%s)" "$1" "$(basename -- "$task")" >> "$LOG"; }
   if [ -f "$task.patch.applied" ]; then
     echo "== Worktree modu: yalnızca bu görevin yaması geri alınacak ($task.patch):"
     git apply --stat "$task.patch"
@@ -904,23 +907,183 @@ if [ "$cmd" = "rollback" ]; then
   [ -f "$task.base" ] || die "$task.base yok; rollback noktası bilinmiyor."
   base="$(cat "$task.base")"
   [ "$(git rev-parse HEAD)" = "$base" ] || die "HEAD görev başından beri ilerlemiş ($base → $(git rev-parse --short HEAD)); araya commit girmiş. Otomatik geri alma yok: git log $base..HEAD ile incele."
+  rb_valid_st_char() {
+    case "$1" in
+      " "|M|A|D|R|C|U|T|"?"|"!") return 0 ;;
+      *) return 1 ;;
+    esac
+  }
+  rb_check_rel() {
+    local p="$1" raw_line="$2" rest seg lc trimmed
+    [ -n "$p" ] || die "envanterde geçersiz yol: $raw_line"
+    [ -n "${p// /}" ] || die "envanterde geçersiz yol: $raw_line"
+    case "$p" in
+      *$'\r'*|/*|*\\*|*:*|*//*) die "envanterde geçersiz yol: $raw_line" ;;
+    esac
+    if [[ "$p" =~ ^[A-Za-z]: ]]; then
+      die "envanterde geçersiz yol: $raw_line"
+    fi
+    rest="${p%/}"
+    [ -n "$rest" ] || die "envanterde geçersiz yol: $raw_line"
+    while :; do
+      case "$rest" in
+        */*) seg="${rest%%/*}"; rest="${rest#*/}" ;;
+        *)   seg="$rest"; rest="" ;;
+      esac
+      [ -n "$seg" ] || die "envanterde geçersiz yol: $raw_line"
+      [ "$seg" != "." ] && [ "$seg" != ".." ] || die "envanterde geçersiz yol: $raw_line"
+      lc="$(printf '%s' "$seg" | tr 'A-Z' 'a-z')"
+      trimmed="$lc"
+      while [ "${trimmed%.}" != "$trimmed" ] || [ "${trimmed% }" != "$trimmed" ]; do
+        trimmed="${trimmed%.}"; trimmed="${trimmed% }"
+      done
+      [ "$trimmed" != ".git" ] || die "envanterde geçersiz yol: $raw_line"
+      [ -n "$rest" ] || break
+    done
+  }
+  rb_raw_lines=(); rb_sts=(); rb_files=()
+  rb_parse_inv() {
+    local line st sep f rb_old rb_new
+    while IFS= read -r line || [ -n "$line" ]; do
+      line="${line%$'\r'}"
+      [ "${#line}" -ge 4 ] || die "envanterde geçersiz yol: $line"
+      st="${line:0:2}"; sep="${line:2:1}"
+      [ "$sep" = " " ] || die "envanterde geçersiz yol: $line"
+      [ "$st" != "  " ] || die "envanterde geçersiz yol: $line"
+      rb_valid_st_char "${st:0:1}" && rb_valid_st_char "${st:1:1}" || die "envanterde geçersiz yol: $line"
+      f="${line:3}"
+      if [ "${#f}" -ge 2 ] && [ "${f#\"}" != "$f" ] && [ "${f%\"}" != "$f" ]; then
+        f="${f#\"}"; f="${f%\"}"
+      fi
+      case "$f" in
+        *' -> '*)
+          rb_old="${f%% -> *}"; rb_new="${f#* -> }"
+          case "$rb_new" in *' -> '*) die "envanterde geçersiz yol: $line" ;; esac
+          if [ "${#rb_old}" -ge 2 ] && [ "${rb_old#\"}" != "$rb_old" ] && [ "${rb_old%\"}" != "$rb_old" ]; then
+            rb_old="${rb_old#\"}"; rb_old="${rb_old%\"}"
+          fi
+          if [ "${#rb_new}" -ge 2 ] && [ "${rb_new#\"}" != "$rb_new" ] && [ "${rb_new%\"}" != "$rb_new" ]; then
+            rb_new="${rb_new#\"}"; rb_new="${rb_new%\"}"
+          fi
+          rb_check_rel "$rb_old" "$line"
+          rb_check_rel "$rb_new" "$line"
+          ;;
+        *)
+          rb_check_rel "$f" "$line"
+          ;;
+      esac
+      rb_raw_lines+=("$line")
+      rb_sts+=("$st")
+      rb_files+=("$f")
+    done
+  }
   # Envanter: koşu sonunda kaydedilen, bu görevin değiştirdiği/oluşturduğu dosyalar.
-  if [ -f "$task.files" ]; then inv="$(cat "$task.files")"
-  else inv="$(git status --porcelain -- . ':(exclude).claude')"; echo "UYARI: envanter yok ($task.files); mevcut değişikliklerin hepsi listeleniyor, dikkatle incele."; fi
-  [ -n "$inv" ] || { echo "== Geri alınacak değişiklik yok."; exit 0; }
+  if [ -f "$task.files" ]; then
+    [ -s "$task.files" ] || { echo "== Geri alınacak değişiklik yok."; exit 0; }
+    rb_parse_inv < "$task.files"
+  else
+    inv="$(git status --porcelain -- . ':(exclude).claude')"
+    echo "UYARI: envanter yok ($task.files); mevcut değişikliklerin hepsi listeleniyor, dikkatle incele."
+    [ -n "$inv" ] || { echo "== Geri alınacak değişiklik yok."; exit 0; }
+    rb_parse_inv <<< "$inv"
+  fi
+  [ "${#rb_files[@]}" -gt 0 ] || { echo "== Geri alınacak değişiklik yok."; exit 0; }
   echo "== Geri alınacak dosyalar (yalnızca bu görevinkiler; diğer değişiklikler korunur):"
-  printf '%s\n' "$inv"
+  printf '%s\n' "${rb_raw_lines[@]}"
   [ "$yes" = "--yes" ] || { echo "== KURU ÇALIŞMA. Uygulamak için: rollback <görev> --yes"; exit 0; }
-  printf '%s\n' "$inv" | while IFS= read -r line; do
-    st="${line:0:2}"; f="${line:3}"; f="${f#\"}"; f="${f%\"}"
-    [ -n "$f" ] || continue
-    case "$f" in /*|*..*|*' -> '*) echo "ATLANDI (güvensiz/yeniden adlandırma; elle bak): $f"; continue ;; esac
+  rb_root="$(hostpath "${root%$'\r'}")" || rb_root="${root%$'\r'}"
+  for (( rb_i=0; rb_i<${#rb_files[@]}; rb_i++ )); do
+    st="${rb_sts[$rb_i]}"; f="${rb_files[$rb_i]}"
+    case "$f" in *' -> '*) echo "ATLANDI (güvensiz/yeniden adlandırma; elle bak): $f"; continue ;; esac
+    if [ -L "${f%/}" ]; then
+      echo "UYARI: symlink hedef atlandı: $f" >&2
+      continue
+    fi
+    rb_rc=0
+    RB_ROOT="$rb_root" RB_REL="$f" node -e '
+      const fs = require("fs"), path = require("path");
+      const rootRaw = process.env.RB_ROOT || "";
+      const relRaw = process.env.RB_REL || "";
+      if (!rootRaw || !relRaw) process.exit(2);
+      const isWin = process.platform === "win32";
+      const norm = p => {
+        let r = p.replace(/\\/g, "/");
+        if (isWin) r = r.replace(/^\/\/\?\/unc\//i, "//").replace(/^\/\/\?\//, "").toLowerCase();
+        if (r.length > 1 && !/^[a-z]:\/$/i.test(r)) r = r.replace(/\/+$/, "");
+        return r;
+      };
+      const hasBadColon = p => {
+        const s = p.replace(/^[a-zA-Z]:(?=[\\/])/, "");
+        return s.includes(":") || s.includes("\uf03a");
+      };
+      if (relRaw.includes("\\") || relRaw.includes("\0") || relRaw.includes(":") || relRaw.includes("\uf03a")) process.exit(2);
+      const relTrim = relRaw.replace(/\/$/, "");
+      if (!relTrim || relRaw.startsWith("/") || /^[a-zA-Z]:/.test(relRaw)) process.exit(2);
+      const parts = relTrim.split("/");
+      if (parts.some(p => !p || p === "." || p === ".." || (isWin && /[. ]$/.test(p)))) process.exit(2);
+      if (parts.some(p => { let t = p.toLowerCase(); while (t.endsWith(".") || t.endsWith(" ")) t = t.slice(0, -1); return t === ".git"; })) process.exit(2);
+      let canonRootDisk, canonRoot;
+      try {
+        if (!fs.statSync(rootRaw).isDirectory()) process.exit(2);
+        canonRootDisk = fs.realpathSync.native(rootRaw);
+        canonRoot = norm(canonRootDisk);
+        if (hasBadColon(canonRoot)) process.exit(2);
+      } catch (_) { process.exit(2); }
+      const lstatOrNull = p => {
+        try { return fs.lstatSync(p); }
+        catch (e) { if (e && (e.code === "ENOENT" || e.code === "ENOTDIR")) return null; throw e; }
+      };
+      const rootBase = canonRoot.replace(/\/+$/, "");
+      const isUnderRepo = canon => {
+        if (!canon.startsWith(rootBase + "/")) return false;
+        const sub = canon.slice(rootBase.length + 1);
+        return Boolean(sub) && sub !== ".git" && !sub.startsWith(".git/");
+      };
+      let curDisk = canonRootDisk;
+      for (let i = 0; i < parts.length; i++) {
+        const seg = parts[i];
+        const nextDisk = path.join(curDisk, seg);
+        const st = lstatOrNull(nextDisk);
+        const isLast = i === parts.length - 1;
+        if (!st) {
+          try {
+            const realBase = norm(fs.realpathSync.native(curDisk));
+            const tail = parts.slice(i).map(s => isWin ? s.toLowerCase() : s).join("/");
+            const full = realBase.replace(/\/+$/, "") + "/" + tail;
+            process.exit(isUnderRepo(full) ? 0 : 2);
+          } catch (_) { process.exit(2); }
+        }
+        if (st.isSymbolicLink()) process.exit(isLast ? 10 : 2);
+        const expected = norm(curDisk).replace(/\/+$/, "") + "/" + (isWin ? seg.toLowerCase() : seg);
+        if (!isLast) {
+          if (!st.isDirectory()) process.exit(2);
+          try {
+            const rp = fs.realpathSync.native(nextDisk);
+            if (norm(rp) !== expected) process.exit(2);
+            curDisk = rp;
+          } catch (_) { process.exit(2); }
+        } else {
+          try {
+            const realTarget = norm(fs.realpathSync.native(nextDisk));
+            if (realTarget !== expected) process.exit(2);
+            process.exit(isUnderRepo(realTarget) ? 0 : 2);
+          } catch (_) { process.exit(2); }
+        }
+      }
+      process.exit(2);
+    ' 2>/dev/null || rb_rc=$?
+    if [ "$rb_rc" -eq 10 ]; then
+      echo "UYARI: symlink hedef atlandı: $f" >&2
+      continue
+    elif [ "$rb_rc" -ne 0 ]; then
+      die "envanterde depo dışı veya güvensiz yol: $f"
+    fi
     if [ "$st" = "??" ]; then
       [ -f "$f" ] && rm -f -- "$f" && echo "silindi (görevin oluşturduğu): $f"
     elif git cat-file -e "$base:$f" 2>/dev/null; then
       git restore --source="$base" --staged --worktree -- "$f" && echo "geri alındı: $f"
     else
-      git rm -q -f --cached -- "$f" 2>/dev/null; rm -f -- "$f"; echo "silindi (görevin eklediği): $f"
+      git rm -q -f --cached -- "$f" 2>/dev/null; [ -f "$f" ] && rm -f -- "$f"; echo "silindi (görevin eklediği): $f"
     fi
   done
   rm -f "$task.files"; rb_log envanter

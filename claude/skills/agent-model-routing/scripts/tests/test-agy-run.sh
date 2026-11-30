@@ -834,6 +834,150 @@ check "r14 attach-diff ':' içeren hedef (NTFS ADS) reddedilir (exit 2)" eq "$RC
 ar split-plan "$PD/ornek-plan.md" --out "$FTASKS/ads:cikti"
 check "r14b split-plan ':' içeren --out reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)$([ ! -e "$FTASKS/ads:cikti" ] && echo ok)" 2okok
 
+# (s) rollback koruması (izinli görev kökü + .files depo içi göreli yol + symlink/kaçış reddi)
+RB_REPO="$T/repo ç rb"; RB_TASKS="$RB_REPO/.claude/tasks/görev ç"
+mkdir -p "$RB_TASKS" "$RB_REPO/src"
+git -C "$RB_REPO" init -q 2>/dev/null
+git -C "$RB_REPO" config core.autocrlf false
+printf 'readme\n' > "$RB_REPO/README.md"
+printf 'ilk hal\n' > "$RB_REPO/src/izlenen.txt"
+git -C "$RB_REPO" add README.md src/izlenen.txt
+git -C "$RB_REPO" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m init
+RB_BASE="$(git -C "$RB_REPO" rev-parse HEAD)"
+rb_ar() { OUT="$(cd "$RB_REPO" && bash "$AGY_RUN" "$@" 2>"$T/err.txt")"; RC=$?; ERR="$(cat "$T/err.txt")"; LAST="$(printf '%s\n' "$OUT" | tail -n 1)"; }
+
+# (a) izinli kök dışındaki görev dosyasıyla rollback --yes → exit 2, hiçbir dosya silinmez
+printf '%s\n' "$BASE" > "$T/ev ç/dis-rb.md"
+printf '%s\n' "$RB_BASE" > "$T/ev ç/dis-rb.md.base"
+printf '?? src/kurban.txt\n' > "$T/ev ç/dis-rb.md.files"
+printf 'koru\n' > "$RB_REPO/src/kurban.txt"
+rb_ar rollback "$T/ev ç/dis-rb.md" --yes
+check "s1a izinli kök dışı görevle rollback --yes → exit 2" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+check "s1b izinli kök dışı rollback sonrası depo dosyası ve yan dosyalar duruyor" eq "$([ -f "$RB_REPO/src/kurban.txt" ] && [ -f "$T/ev ç/dis-rb.md.files" ] && [ -f "$T/ev ç/dis-rb.md.base" ] && echo ok)" ok
+rm -f "$RB_REPO/src/kurban.txt"
+printf '%s\n' "$BASE" > "$RB_TASKS/rb-symyan.md"
+printf '%s\n' "$RB_BASE" > "$RB_TASKS/rb-symyan.md.base"
+printf 'yan koru\n' > "$T/ev ç/rb-yan-hedef.txt"
+RBY_SHA="$(sha256sum < "$T/ev ç/rb-yan-hedef.txt" | cut -d' ' -f1)"
+RBTW="$(cd "$RB_TASKS" && { pwd -W 2>/dev/null || pwd; })"
+if node -e 'const fs=require("fs"); try{fs.symlinkSync(process.argv[1],process.argv[2],"file")}catch(_){fs.symlinkSync(process.argv[3],process.argv[2],"junction")}' "$TW/ev ç/rb-yan-hedef.txt" "$RBTW/rb-symyan.md.files" "$TW/ev ç" 2>/dev/null; then
+  rb_ar rollback "$RB_TASKS/rb-symyan.md" --yes
+  check "s1c symlink .files yan dosyası varsa rollback reddeder (exit 2)" eq "$RC$(has "$ERR" 'HATA: izinli klasör dışına yazma reddedildi:' && echo ok)" 2ok
+  check "s1d symlink .files hedefi değişmedi" eq "$(sha256sum < "$T/ev ç/rb-yan-hedef.txt" | cut -d' ' -f1)" "$RBY_SHA"
+  node -e 'require("fs").unlinkSync(process.argv[1])' "$RBTW/rb-symyan.md.files" 2>/dev/null || rm -f "$RB_TASKS/rb-symyan.md.files" 2>/dev/null
+else
+  echo "SKIP: s1c/s1d yan dosya symlink/junction oluşturulamadı"
+fi
+
+# (b) .files içinde mutlak yol (depo dışındaki geçici dosya) → exit 2, dosya duruyor
+printf 'masum\n' > "$RB_REPO/src/masum.txt"
+printf 'dis\n' > "$T/ev ç/dis-mutlak.txt"
+DM_SHA="$(sha256sum < "$T/ev ç/dis-mutlak.txt" | cut -d' ' -f1)"
+printf '%s\n' "$BASE" > "$RB_TASKS/rb-abs.md"
+printf '%s\n' "$RB_BASE" > "$RB_TASKS/rb-abs.md.base"
+printf '?? src/masum.txt\n?? %s\n' "$T/ev ç/dis-mutlak.txt" > "$RB_TASKS/rb-abs.md.files"
+rb_ar rollback "$RB_TASKS/rb-abs.md"
+check "s2a mutlak yolda kuru çalışma da envanter hatası raporlar (exit 2)" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)" 2ok
+rb_ar rollback "$RB_TASKS/rb-abs.md" --yes
+check "s2b .files içinde mutlak yol → exit 2" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)" 2ok
+check "s2c depo dışı dosya ve önceki masum dosya ve .files duruyor" eq "$([ -f "$T/ev ç/dis-mutlak.txt" ] && [ -f "$RB_REPO/src/masum.txt" ] && [ -f "$RB_TASKS/rb-abs.md.files" ] && [ "$(sha256sum < "$T/ev ç/dis-mutlak.txt" | cut -d' ' -f1)" = "$DM_SHA" ] && echo ok)" ok
+if command -v cygpath >/dev/null 2>&1; then
+  DM_WIN="$(cygpath -w "$T/ev ç/dis-mutlak.txt")"
+  printf '%s\n' "$BASE" > "$RB_TASKS/rb-abs-win.md"
+  printf '%s\n' "$RB_BASE" > "$RB_TASKS/rb-abs-win.md.base"
+  printf '?? %s\n' "$DM_WIN" > "$RB_TASKS/rb-abs-win.md.files"
+  rb_ar rollback "$RB_TASKS/rb-abs-win.md" --yes
+  check "s2d Windows sürücü harfli/ters bölü mutlak yol → exit 2, dosya duruyor" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)$([ "$(sha256sum < "$T/ev ç/dis-mutlak.txt" | cut -d' ' -f1)" = "$DM_SHA" ] && echo ok)" 2okok
+fi
+
+# (c) ../ içeren satır (ve \, :, boş satır) → exit 2
+printf 'ust koru\n' > "$T/dis-ust.txt"
+DU_SHA="$(sha256sum < "$T/dis-ust.txt" | cut -d' ' -f1)"
+printf '%s\n' "$BASE" > "$RB_TASKS/rb-dotdot.md"
+printf '%s\n' "$RB_BASE" > "$RB_TASKS/rb-dotdot.md.base"
+printf '?? src/masum.txt\n?? ../dis-ust.txt\n' > "$RB_TASKS/rb-dotdot.md.files"
+rb_ar rollback "$RB_TASKS/rb-dotdot.md" --yes
+check "s3a ../ içeren satır → exit 2" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)" 2ok
+check "s3b ../ hedefi ve önceki masum dosya duruyor" eq "$([ -f "$T/dis-ust.txt" ] && [ -f "$RB_REPO/src/masum.txt" ] && [ "$(sha256sum < "$T/dis-ust.txt" | cut -d' ' -f1)" = "$DU_SHA" ] && echo ok)" ok
+printf '?? src/../../dis-ust.txt\n' > "$RB_TASKS/rb-dotdot.md.files"
+rb_ar rollback "$RB_TASKS/rb-dotdot.md" --yes
+check "s3c src/../../ içeren satır → exit 2, dış dosya duruyor" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)$([ -f "$T/dis-ust.txt" ] && echo ok)" 2okok
+printf '?? src\\masum.txt\n' > "$RB_TASKS/rb-dotdot.md.files"
+rb_ar rollback "$RB_TASKS/rb-dotdot.md" --yes
+check "s3d ters eğik çizgi içeren satır → exit 2, dosya duruyor" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)$([ -f "$RB_REPO/src/masum.txt" ] && echo ok)" 2okok
+printf '?? src/masum.txt:ads\n' > "$RB_TASKS/rb-dotdot.md.files"
+rb_ar rollback "$RB_TASKS/rb-dotdot.md" --yes
+check "s3e ':' içeren satır → exit 2, dosya duruyor" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)$([ -f "$RB_REPO/src/masum.txt" ] && echo ok)" 2okok
+printf '?? src/masum.txt\n\n' > "$RB_TASKS/rb-dotdot.md.files"
+rb_ar rollback "$RB_TASKS/rb-dotdot.md" --yes
+check "s3f boş satır içeren envanter → exit 2, dosya duruyor" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)$([ -f "$RB_REPO/src/masum.txt" ] && echo ok)" 2okok
+rm -f "$RB_REPO/src/masum.txt"
+
+# (d) .git/config satırı → exit 2, dosya duruyor
+GC_SHA="$(sha256sum < "$RB_REPO/.git/config" | cut -d' ' -f1)"
+printf '%s\n' "$BASE" > "$RB_TASKS/rb-git.md"
+printf '%s\n' "$RB_BASE" > "$RB_TASKS/rb-git.md.base"
+printf ' M .git/config\n' > "$RB_TASKS/rb-git.md.files"
+rb_ar rollback "$RB_TASKS/rb-git.md" --yes
+check "s4a ' M .git/config' satırı → exit 2" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)" 2ok
+check "s4b .git/config değişmedi/silinmedi" eq "$([ -f "$RB_REPO/.git/config" ] && [ "$(sha256sum < "$RB_REPO/.git/config" | cut -d' ' -f1)" = "$GC_SHA" ] && echo ok)" ok
+printf '.git/config\n' > "$RB_TASKS/rb-git.md.files"
+rb_ar rollback "$RB_TASKS/rb-git.md" --yes
+check "s4c ham '.git/config' satırı → exit 2, dosya duruyor" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)$([ -f "$RB_REPO/.git/config" ] && [ "$(sha256sum < "$RB_REPO/.git/config" | cut -d' ' -f1)" = "$GC_SHA" ] && echo ok)" 2okok
+printf '?? ./.git/config\n' > "$RB_TASKS/rb-git.md.files"
+rb_ar rollback "$RB_TASKS/rb-git.md" --yes
+check "s4d '?? ./.git/config' satırı → exit 2, dosya duruyor" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)$([ -f "$RB_REPO/.git/config" ] && [ "$(sha256sum < "$RB_REPO/.git/config" | cut -d' ' -f1)" = "$GC_SHA" ] && echo ok)" 2okok
+
+# symlink hedef atlama + ara symlink/junction depo dışı kaçış reddi
+printf 'sym koru\n' > "$T/ev ç/rb-sym-hedef.txt"
+RBSH_SHA="$(sha256sum < "$T/ev ç/rb-sym-hedef.txt" | cut -d' ' -f1)"
+RBRW="$(cd "$RB_REPO" && { pwd -W 2>/dev/null || pwd; })"
+printf '%s\n' "$BASE" > "$RB_TASKS/rb-sym.md"
+printf '%s\n' "$RB_BASE" > "$RB_TASKS/rb-sym.md.base"
+if node -e 'const fs=require("fs"); try{fs.symlinkSync(process.argv[1],process.argv[2],"file")}catch(_){fs.symlinkSync(process.argv[3],process.argv[2],"junction")}' "$TW/ev ç/rb-sym-hedef.txt" "$RBRW/src/sym-hedef" "$TW/ev ç" 2>/dev/null; then
+  printf '?? src/sym-hedef\n' > "$RB_TASKS/rb-sym.md.files"
+  rb_ar rollback "$RB_TASKS/rb-sym.md" --yes
+  check "s5a hedef symlink/junction atlanır (exit 0 + stderr UYARI)" eq "$RC$(has "$ERR" 'UYARI:' && echo ok)" 0ok
+  check "s5b atlanan symlink/junction ve hedefi duruyor" eq "$(node -e 'require("fs").lstatSync(process.argv[1])' "$RBRW/src/sym-hedef" 2>/dev/null && [ -f "$T/ev ç/rb-sym-hedef.txt" ] && [ "$(sha256sum < "$T/ev ç/rb-sym-hedef.txt" | cut -d' ' -f1)" = "$RBSH_SHA" ] && echo ok)" ok
+  node -e 'require("fs").unlinkSync(process.argv[1])' "$RBRW/src/sym-hedef" 2>/dev/null || rm -f "$RB_REPO/src/sym-hedef" 2>/dev/null
+else
+  echo "SKIP: s5a/s5b hedef symlink/junction oluşturulamadı"
+fi
+if node -e 'require("fs").symlinkSync(process.argv[1], process.argv[2], "junction")' "$TW/ev ç" "$RBRW/src/sym-kacis" 2>/dev/null; then
+  printf '?? src/sym-kacis/rb-sym-hedef.txt\n' > "$RB_TASKS/rb-sym.md.files"
+  rb_ar rollback "$RB_TASKS/rb-sym.md" --yes
+  check "s5c ara symlink/junction üzerinden depo dışı yol reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA:' && echo ok)" 2ok
+  check "s5d ara symlink hedefindeki dosya silinmedi" eq "$([ -f "$T/ev ç/rb-sym-hedef.txt" ] && [ "$(sha256sum < "$T/ev ç/rb-sym-hedef.txt" | cut -d' ' -f1)" = "$RBSH_SHA" ] && echo ok)" ok
+  node -e 'require("fs").unlinkSync(process.argv[1])' "$RBRW/src/sym-kacis" 2>/dev/null || rm -rf "$RB_REPO/src/sym-kacis" 2>/dev/null
+else
+  echo "SKIP: s5c/s5d ara junction oluşturulamadı"
+fi
+
+# (e) geçerli göreli envanterle normal rollback eskisi gibi çalışır
+printf 'yeni dosya\n' > "$RB_REPO/src/yeni.txt"
+printf 'degisti\n' > "$RB_REPO/src/izlenen.txt"
+printf 'baska gorevin dosyasi\n' > "$RB_REPO/diger.txt"
+printf '%s\n' "$BASE" > "$RB_TASKS/rb-ok.md"
+printf '%s\n' "$RB_BASE" > "$RB_TASKS/rb-ok.md.base"
+printf '?? src/yeni.txt\n M src/izlenen.txt\n' > "$RB_TASKS/rb-ok.md.files"
+rb_ar rollback "$RB_TASKS/rb-ok.md"
+check "s6a geçerli envanterle kuru çalışma exit 0" eq "$RC$(has "$OUT" 'KURU ÇALIŞMA' && echo ok)" 0ok
+check "s6b kuru çalışmada dosyalar ve .files henüz değişmedi" eq "$([ -f "$RB_REPO/src/yeni.txt" ] && [ "$(tr -d '\r' < "$RB_REPO/src/izlenen.txt")" = "degisti" ] && [ -f "$RB_TASKS/rb-ok.md.files" ] && echo ok)" ok
+rb_ar rollback "$RB_TASKS/rb-ok.md" --yes
+check "s6c geçerli envanterle rollback --yes exit 0" eq "$RC" 0
+check "s6d oluşturulan silindi, izlenen geri alındı, diğer değişiklik korundu, .files silindi" eq "$([ ! -e "$RB_REPO/src/yeni.txt" ] && [ "$(tr -d '\r' < "$RB_REPO/src/izlenen.txt")" = "ilk hal" ] && [ -f "$RB_REPO/diger.txt" ] && [ ! -e "$RB_TASKS/rb-ok.md.files" ] && echo ok)" ok
+printf 'crlf\n' > "$RB_REPO/src/crlf.txt"
+printf '?? src/crlf.txt\r\n' > "$RB_TASKS/rb-ok.md.files"
+rb_ar rollback "$RB_TASKS/rb-ok.md" --yes
+check "s6e CRLF satır sonlu geçerli envanterle rollback --yes exit 0 ve dosya silindi" eq "$RC$([ ! -e "$RB_REPO/src/crlf.txt" ] && echo ok)" 0ok
+printf 'tmp ok\n' > "$RB_REPO/src/tmp-ok.txt"
+printf '%s\n' "$BASE" > "$AT_SUB/rb-tmp.md"
+printf '%s\n' "$RB_BASE" > "$AT_SUB/rb-tmp.md.base"
+printf '?? src/tmp-ok.txt\n' > "$AT_SUB/rb-tmp.md.files"
+rb_ar rollback "$AT_SUB/rb-tmp.md" --yes
+check "s6f /tmp/agy-tasks görev dosyasıyla depo içi göreli rollback → exit 0 ve dosya silindi" eq "$RC$([ ! -e "$RB_REPO/src/tmp-ok.txt" ] && echo ok)" 0ok
+rm -f "$RB_REPO/diger.txt"
+
 # gerçek nabız dosyalarına YAZILMADI
 SHA_AFTER="$(real_sha)"
 check "z1 gerçek pulse.tsv/usage-log/permission-denials/attempts.tsv/agy.lock/runs değişmedi" eq "$SHA_BEFORE" "$SHA_AFTER"
