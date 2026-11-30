@@ -366,6 +366,57 @@ guard_sidecar_symlinks() {
     ' "${existing[@]}" 2>/dev/null || die "izinli klasör dışına yazma reddedildi: $1"
   fi
 }
+# git status --porcelain -z çıktısını tek satır, kaçışsız UTF-8 envanter satırlarına çevirir (yeniden adlandırmada: XY eski -> yeni).
+# Satır sonu (\r/\n) veya sekme (\t) içeren dosya adları envantere yazılmaz; stderr uyarısıyla atlanır.
+git_porcelain_inv() {
+  git -c core.quotepath=false status --porcelain -z -- . ':(exclude).claude' | node -e '
+    const fs = require("fs");
+    const buf = fs.readFileSync(0);
+    const parts = [];
+    let start = 0;
+    for (let i = 0; i < buf.length; i++) {
+      if (buf[i] === 0) {
+        parts.push(buf.subarray(start, i));
+        start = i + 1;
+      }
+    }
+    if (start < buf.length) parts.push(buf.subarray(start));
+    const out = [];
+    for (let i = 0; i < parts.length; i++) {
+      const rec = parts[i].toString("utf8");
+      if (!rec) continue;
+      if (rec.length < 4 || rec[2] !== " ") {
+        process.stderr.write("UYARI: geçersiz envanter kaydı atlandı\n");
+        continue;
+      }
+      const st = rec.slice(0, 2);
+      const p1 = rec.slice(3);
+      if (st[0] === "R" || st[0] === "C" || st[1] === "R" || st[1] === "C") {
+        if (i + 1 >= parts.length) {
+          process.stderr.write("UYARI: eksik yeniden adlandırma kaydı atlandı\n");
+          continue;
+        }
+        const p2 = parts[++i].toString("utf8");
+        if (!p2) {
+          process.stderr.write("UYARI: boş yeniden adlandırma kaynağı atlandı\n");
+          continue;
+        }
+        if (/[\r\n\t]/.test(p1) || /[\r\n\t]/.test(p2)) {
+          process.stderr.write("UYARI: satır sonu veya sekme içeren dosya adı envantere yazılmadı (rollback kapsamaz)\n");
+          continue;
+        }
+        out.push(st + " " + p2 + " -> " + p1);
+      } else {
+        if (/[\r\n\t]/.test(p1)) {
+          process.stderr.write("UYARI: satır sonu veya sekme içeren dosya adı envantere yazılmadı (rollback kapsamaz)\n");
+          continue;
+        }
+        out.push(st + " " + p1);
+      }
+    }
+    if (out.length) process.stdout.write(out.join("\n") + "\n");
+  '
+}
 sha_of() { sha256sum 2>/dev/null < "$1" | cut -d' ' -f1; }
 # Sekme/CR/LF → boşluk (TSV ve ';' ayraçlı not için tek satır).
 oneline() { local v="$1"; v="${v//$'\t'/ }"; v="${v//$'\r'/ }"; v="${v//$'\n'/ }"; printf '%s' "$v"; }
@@ -918,7 +969,7 @@ if [ "$cmd" = "rollback" ]; then
     [ -n "$p" ] || die "envanterde geçersiz yol: $raw_line"
     [ -n "${p// /}" ] || die "envanterde geçersiz yol: $raw_line"
     case "$p" in
-      *$'\r'*|/*|*\\*|*:*|*//*) die "envanterde geçersiz yol: $raw_line" ;;
+      *$'\r'*|*$'\n'*|*$'\t'*|/*|*\\*|*:*|*//*) die "envanterde geçersiz yol: $raw_line" ;;
     esac
     if [[ "$p" =~ ^[A-Za-z]: ]]; then
       die "envanterde geçersiz yol: $raw_line"
@@ -932,7 +983,7 @@ if [ "$cmd" = "rollback" ]; then
       esac
       [ -n "$seg" ] || die "envanterde geçersiz yol: $raw_line"
       [ "$seg" != "." ] && [ "$seg" != ".." ] || die "envanterde geçersiz yol: $raw_line"
-      lc="$(printf '%s' "$seg" | tr 'A-Z' 'a-z')"
+      lc="$(printf '%s' "$seg" | LC_ALL=C tr 'A-Z' 'a-z')"
       trimmed="$lc"
       while [ "${trimmed%.}" != "$trimmed" ] || [ "${trimmed% }" != "$trimmed" ]; do
         trimmed="${trimmed%.}"; trimmed="${trimmed% }"
@@ -940,6 +991,9 @@ if [ "$cmd" = "rollback" ]; then
       [ "$trimmed" != ".git" ] || die "envanterde geçersiz yol: $raw_line"
       [ -n "$rest" ] || break
     done
+  }
+  rb_is_quoted() {
+    [ "${#1}" -ge 2 ] && [ "${1#\"}" != "$1" ] && [ "${1%\"}" != "$1" ]
   }
   rb_raw_lines=(); rb_sts=(); rb_files=()
   rb_parse_inv() {
@@ -952,23 +1006,20 @@ if [ "$cmd" = "rollback" ]; then
       [ "$st" != "  " ] || die "envanterde geçersiz yol: $line"
       rb_valid_st_char "${st:0:1}" && rb_valid_st_char "${st:1:1}" || die "envanterde geçersiz yol: $line"
       f="${line:3}"
-      if [ "${#f}" -ge 2 ] && [ "${f#\"}" != "$f" ] && [ "${f%\"}" != "$f" ]; then
-        f="${f#\"}"; f="${f%\"}"
-      fi
       case "$f" in
         *' -> '*)
           rb_old="${f%% -> *}"; rb_new="${f#* -> }"
           case "$rb_new" in *' -> '*) die "envanterde geçersiz yol: $line" ;; esac
-          if [ "${#rb_old}" -ge 2 ] && [ "${rb_old#\"}" != "$rb_old" ] && [ "${rb_old%\"}" != "$rb_old" ]; then
-            rb_old="${rb_old#\"}"; rb_old="${rb_old%\"}"
-          fi
-          if [ "${#rb_new}" -ge 2 ] && [ "${rb_new#\"}" != "$rb_new" ] && [ "${rb_new%\"}" != "$rb_new" ]; then
-            rb_new="${rb_new#\"}"; rb_new="${rb_new%\"}"
+          if rb_is_quoted "$rb_old" || rb_is_quoted "$rb_new"; then
+            die "eski biçim envanter; elle geri al: $line"
           fi
           rb_check_rel "$rb_old" "$line"
           rb_check_rel "$rb_new" "$line"
           ;;
         *)
+          if rb_is_quoted "$f"; then
+            die "eski biçim envanter; elle geri al: $line"
+          fi
           rb_check_rel "$f" "$line"
           ;;
       esac
@@ -982,7 +1033,7 @@ if [ "$cmd" = "rollback" ]; then
     [ -s "$task.files" ] || { echo "== Geri alınacak değişiklik yok."; exit 0; }
     rb_parse_inv < "$task.files"
   else
-    inv="$(git status --porcelain -- . ':(exclude).claude')"
+    inv="$(git_porcelain_inv)" || die "git status başarısız; çalışma ağacı okunamadı."
     echo "UYARI: envanter yok ($task.files); mevcut değişikliklerin hepsi listeleniyor, dikkatle incele."
     [ -n "$inv" ] || { echo "== Geri alınacak değişiklik yok."; exit 0; }
     rb_parse_inv <<< "$inv"
@@ -1016,7 +1067,7 @@ if [ "$cmd" = "rollback" ]; then
         const s = p.replace(/^[a-zA-Z]:(?=[\\/])/, "");
         return s.includes(":") || s.includes("\uf03a");
       };
-      if (relRaw.includes("\\") || relRaw.includes("\0") || relRaw.includes(":") || relRaw.includes("\uf03a")) process.exit(2);
+      if (relRaw.includes("\\") || relRaw.includes("\0") || relRaw.includes(":") || relRaw.includes("\uf03a") || /[\r\n\t]/.test(relRaw)) process.exit(2);
       const relTrim = relRaw.replace(/\/$/, "");
       if (!relTrim || relRaw.startsWith("/") || /^[a-zA-Z]:/.test(relRaw)) process.exit(2);
       const parts = relTrim.split("/");
@@ -1331,7 +1382,10 @@ fi
 # Normal run: rollback envanteri (ağaç başta temizdi; bu liste görevin dokunduğu dosyalardır).
 if [ "$mode" = "accept-edits" ] && [ -z "$wt" ]; then
   if [ -L "$task.files" ] || [ -d "$task.files" ]; then die "izinli klasör dışına yazma reddedildi: $task.files"; fi
-  git status --porcelain -- . ':(exclude).claude' > "$task.files"
+  if ! git_porcelain_inv > "$task.files"; then
+    rm -f -- "$task.files"
+    echo "UYARI: envanter ($task.files) oluşturulamadı." >&2
+  fi
 fi
 
 # Hata sınıfı (tekrar kararı için; SKILL.md §9)

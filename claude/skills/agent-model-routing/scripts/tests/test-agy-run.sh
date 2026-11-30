@@ -712,7 +712,7 @@ fnsrc() { sed -n "/^$1() {/,/^}/p" "$AGY_RUN"; }
 check "q2 sha_of olmayan dosyada stderr sızdırmaz ve boş döner" eq "$( eval "$(grep -m1 '^sha_of()' "$AGY_RUN")"; sha_of "$T/yok dosya" 2>&1 )" ""
 check "q3 sha_of var olan dosyada sha256sum ile aynı" eq "$( eval "$(grep -m1 '^sha_of()' "$AGY_RUN")"; sha_of "$TASKS/a.md" )" "$(sha256sum < "$TASKS/a.md" | cut -d' ' -f1)"
 check "q4 winpath dosya verilince dizini çevirip adı ekler" eq "$( eval "$(fnsrc winpath)"; winpath "$TASKS/a.md" )" "$(cd "$TASKS" && pwd -W)/a.md"
-check "q5 winpath CDPATH tanımlıyken tek satır yazar" eq "$( eval "$(fnsrc winpath)"; cd "$T" && CDPATH="$T:/" winpath "görev dosyaları ç" | wc -l | tr -d '[:space:]' )" 1
+check "q5 winpath CDPATH tanımlıyken tek satır yazar" eq "$( eval "$(fnsrc winpath)"; cd "$REPO/.claude/tasks" && CDPATH="$REPO/.claude/tasks:/" winpath "görev dosyaları ç" | wc -l | tr -d '[:space:]' )" 1
 check "q6 winpath olmayan yolda boş + hata kodu" eq "$( eval "$(fnsrc winpath)"; o="$(winpath "$T/olmayan dizin")"; echo "[$o]$?" )" "[]1"
 check "q7 attempts_append boş sha'yı yazmaz ve stderr'e uyarır" eq "$( ATTEMPTS="$T/att.tsv"; eval "$(fnsrc attempts_append)"; w="$(attempts_append p "" flash-low run 0 2>&1 >/dev/null | grep -c UYARI)"; echo "$w $([ ! -s "$T/att.tsv" ] && echo bos)" )" "1 bos"
 check "q8 attempts_append tekrarlı çağrıda tek başlık, her çağrıda bir satır" eq "$( ATTEMPTS="$T/att2.tsv"; eval "$(fnsrc attempts_append)"; attempts_append p abc t run 0; attempts_append p abd t run 1; echo "$(grep -c '^ts' "$ATTEMPTS") $(grep -c -E '^[0-9]+' "$ATTEMPTS")" )" "1 2"
@@ -977,6 +977,81 @@ printf '?? src/tmp-ok.txt\n' > "$AT_SUB/rb-tmp.md.files"
 rb_ar rollback "$AT_SUB/rb-tmp.md" --yes
 check "s6f /tmp/agy-tasks görev dosyasıyla depo içi göreli rollback → exit 0 ve dosya silindi" eq "$RC$([ ! -e "$RB_REPO/src/tmp-ok.txt" ] && echo ok)" 0ok
 rm -f "$RB_REPO/diger.txt"
+
+# (f) Türkçe UTF-8 dosya adları (.files üretimi + rollback) ve eski biçim/sekme reddi
+FAKE_TR="$T/fake-agy-tr.sh"
+cat > "$FAKE_TR" <<'EOF'
+#!/usr/bin/env bash
+printf 'türkçe yeni\n' > "görev ç.txt"
+printf 'türkçe değişti\n' >> "src/izlenen.txt"
+printf 'tamam\n'
+EOF
+chmod +x "$FAKE_TR"
+printf '%s\nUNIQ: rb-tr %s\n' "$BASE" "$RANDOM" > "$RB_TASKS/rb-tr.md"
+AGY_BIN="$FAKE_TR" rb_ar run hydrogen-low "$RB_TASKS/rb-tr.md"
+check "s7a Türkçe dosya ekleyen sahte run exit 0" eq "$RC" 0
+RB_TR_INV="$(cat "$RB_TASKS/rb-tr.md.files" 2>/dev/null)"
+check "s7b .files kaçışsız/tırnaksız UTF-8 içerir" eq "$(has "$RB_TR_INV" '?? görev ç.txt' && has "$RB_TR_INV" ' M src/izlenen.txt' && hasnt "$RB_TR_INV" '"' && hasnt "$RB_TR_INV" '\' && echo ok)" ok
+rb_ar rollback "$RB_TASKS/rb-tr.md"
+check "s7c Türkçe .files ile kuru çalışma exit 0" eq "$RC$(has "$OUT" 'görev ç.txt' && has "$OUT" 'KURU ÇALIŞMA' && echo ok)" 0ok
+printf 'koru\n' > "$RB_REPO/diger ç.txt"
+rb_ar rollback "$RB_TASKS/rb-tr.md" --yes
+check "s7d Türkçe dosya ekleyen görev sonrası rollback --yes exit 0" eq "$RC" 0
+check "s7e görev ç.txt silindi, izlenen geri alındı, diger ç.txt korundu, .files silindi" eq "$([ ! -e "$RB_REPO/görev ç.txt" ] && [ "$(tr -d '\r' < "$RB_REPO/src/izlenen.txt")" = "ilk hal" ] && [ -f "$RB_REPO/diger ç.txt" ] && [ ! -e "$RB_TASKS/rb-tr.md.files" ] && echo ok)" ok
+rm -f "$RB_REPO/diger ç.txt"
+
+printf 'yalnız base\n' > "$RB_REPO/görev ç.txt"
+printf '%s\n' "$BASE" > "$RB_TASKS/rb-tr-nofiles.md"
+printf '%s\n' "$RB_BASE" > "$RB_TASKS/rb-tr-nofiles.md.base"
+rb_ar rollback "$RB_TASKS/rb-tr-nofiles.md" --yes
+check "s7f .files olmadan Türkçe dosya rollback --yes exit 0 ve dosya silindi" eq "$RC$([ ! -e "$RB_REPO/görev ç.txt" ] && echo ok)" 0ok
+
+RB_REN_REPO="$T/repo ç ren"; RB_REN_TASKS="$RB_REN_REPO/.claude/tasks/görev ç"
+mkdir -p "$RB_REN_TASKS"
+git -C "$RB_REN_REPO" init -q 2>/dev/null
+git -C "$RB_REN_REPO" config core.autocrlf false
+printf 'yeniden adlandırma içeriği\n' > "$RB_REN_REPO/eski ç.txt"
+git -C "$RB_REN_REPO" add "eski ç.txt"
+git -C "$RB_REN_REPO" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m init
+FAKE_REN="$T/fake-agy-ren.sh"
+cat > "$FAKE_REN" <<'EOF'
+#!/usr/bin/env bash
+git mv "eski ç.txt" "yeni ç.txt" >/dev/null 2>&1
+printf 'ek\n' > "ek ç.txt"
+printf 'tamam\n'
+EOF
+chmod +x "$FAKE_REN"
+printf '%s\nUNIQ: rb-ren %s\n' "$BASE" "$RANDOM" > "$RB_REN_TASKS/rb-ren.md"
+OUT="$(cd "$RB_REN_REPO" && AGY_BIN="$FAKE_REN" bash "$AGY_RUN" run hydrogen-low "$RB_REN_TASKS/rb-ren.md" 2>"$T/err.txt")"; RC=$?
+RB_REN_INV="$(cat "$RB_REN_TASKS/rb-ren.md.files" 2>/dev/null)"
+check "s7g yeniden adlandırma + Türkçe ekleme run exit 0 ve iki yol doğru yazılır" eq "$RC$(has "$RB_REN_INV" 'R  eski ç.txt -> yeni ç.txt' && has "$RB_REN_INV" '?? ek ç.txt' && echo ok)" 0ok
+OUT="$(cd "$RB_REN_REPO" && bash "$AGY_RUN" rollback "$RB_REN_TASKS/rb-ren.md" --yes 2>"$T/err.txt")"; RC=$?
+check "s7h yeniden adlandırma atlanır (ATLANDI), ek ç.txt silinir, exit 0" eq "$RC$(has "$OUT" 'ATLANDI' && [ ! -e "$RB_REN_REPO/ek ç.txt" ] && [ -f "$RB_REN_REPO/yeni ç.txt" ] && echo ok)" 0ok
+
+printf 'ilk\n' > "$RB_REPO/görev.cs"
+printf '%s\n' "$BASE" > "$RB_TASKS/rb-oldfmt.md"
+printf '%s\n' "$RB_BASE" > "$RB_TASKS/rb-oldfmt.md.base"
+printf '?? "g\\303\\266rev.cs"\n' > "$RB_TASKS/rb-oldfmt.md.files"
+rb_ar rollback "$RB_TASKS/rb-oldfmt.md" --yes
+check "s8a eski biçim tırnaklı+kaçışlı satır reddedilir (exit 2) ve mesaj içerir" eq "$RC$(has "$ERR" 'eski biçim envanter; elle geri al' && echo ok)$([ -f "$RB_REPO/görev.cs" ] && echo ok)" 2okok
+printf 'R  "eski\\303\\266.txt" -> "yeni\\303\\266.txt"\n' > "$RB_TASKS/rb-oldfmt.md.files"
+rb_ar rollback "$RB_TASKS/rb-oldfmt.md" --yes
+check "s8b eski biçim yeniden adlandırma satırı da reddedilir (exit 2)" eq "$RC$(has "$ERR" 'eski biçim envanter; elle geri al' && echo ok)" 2ok
+rm -f "$RB_REPO/görev.cs"
+
+printf '%s\n' "$BASE" > "$RB_TASKS/rb-tab.md"
+printf '%s\n' "$RB_BASE" > "$RB_TASKS/rb-tab.md.base"
+printf '?? src/a\tb.txt\n' > "$RB_TASKS/rb-tab.md.files"
+rb_ar rollback "$RB_TASKS/rb-tab.md" --yes
+check "s8c envanterde sekme içeren satır reddedilir (exit 2)" eq "$RC$(has "$ERR" 'HATA: envanterde geçersiz yol:' && echo ok)" 2ok
+
+check "s8d git_porcelain_inv tab/satır-sonu yolları uyarı ile atlar, UTF-8 ve yeniden adlandırmayı korur" eq "$(
+  eval "$(fnsrc git_porcelain_inv)"
+  git() { printf '?? bad\t1.txt\0?? bad\n2.txt\0?? bad\r3.txt\0?? görev ç.txt\0R  yeni ç.txt\0eski ç.txt\0'; }
+  gpi_out="$(git_porcelain_inv 2>"$T/gpi.err")"
+  gpi_err="$(cat "$T/gpi.err")"
+  [ "$gpi_out" = $'?? görev ç.txt\nR  eski ç.txt -> yeni ç.txt' ] && has "$gpi_err" 'UYARI:' && echo ok
+)" ok
 
 # gerçek nabız dosyalarına YAZILMADI
 SHA_AFTER="$(real_sha)"
