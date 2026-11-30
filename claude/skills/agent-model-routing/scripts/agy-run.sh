@@ -371,7 +371,7 @@ guard_sidecar_symlinks() {
 git_porcelain_inv() {
   local tmp rc=0
   tmp="$(mktemp)" || return 1
-  git -c core.quotepath=false status --porcelain -z -- . ':(exclude).claude' > "$tmp" || rc=$?
+  git -c core.quotepath=false status --porcelain -z --untracked-files=all -- . ':(exclude).claude' > "$tmp" || rc=$?
   if [ "$rc" -ne 0 ]; then
     rm -f -- "$tmp"
     return "$rc"

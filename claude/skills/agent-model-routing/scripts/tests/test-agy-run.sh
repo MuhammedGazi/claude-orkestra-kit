@@ -1126,6 +1126,31 @@ printf '%s\nUNIQ: rb-runerr %s\n' "$BASE" "$RANDOM" > "$RB_RUN_ERR_TASKS/rb-rune
 OUT="$(cd "$RB_RUN_ERR_REPO" && AGY_BIN="$FAKE_IDX_ERR" bash "$AGY_RUN" run hydrogen-low "$RB_RUN_ERR_TASKS/rb-runerr.md" 2>"$T/err.txt")"; RC=$?; ERR="$(cat "$T/err.txt")"
 check "s9l run sırasında git_porcelain_inv hata verirse boş .files bırakılmaz ve run 0 dönmez" eq "$([ "$RC" -ne 0 ] && [ ! -e "$RB_RUN_ERR_TASKS/rb-runerr.md.files" ] && has "$ERR" 'HATA:' && echo ok)" ok
 
+RB_DIR_REPO="$T/repo ç yenidir"; RB_DIR_TASKS="$RB_DIR_REPO/.claude/tasks/görev ç"
+mkdir -p "$RB_DIR_TASKS"
+git -C "$RB_DIR_REPO" init -q 2>/dev/null
+git -C "$RB_DIR_REPO" config core.autocrlf false
+printf 'ilk hal\n' > "$RB_DIR_REPO/izlenen.txt"
+git -C "$RB_DIR_REPO" add izlenen.txt
+git -C "$RB_DIR_REPO" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m init
+FAKE_NEWDIR="$T/fake-agy-newdir.sh"
+cat > "$FAKE_NEWDIR" <<'EOF'
+#!/usr/bin/env bash
+printf 'degisti\n' > "izlenen.txt"
+mkdir -p "yeni klasör ç"
+printf 'yeni dosya\n' > "yeni klasör ç/a.txt"
+printf 'tamam\n'
+EOF
+chmod +x "$FAKE_NEWDIR"
+printf '%s\nUNIQ: rb-newdir %s\n' "$BASE" "$RANDOM" > "$RB_DIR_TASKS/rb-newdir.md"
+OUT="$(cd "$RB_DIR_REPO" && AGY_BIN="$FAKE_NEWDIR" bash "$AGY_RUN" run hydrogen-low "$RB_DIR_TASKS/rb-newdir.md" 2>"$T/err.txt")"; RC=$?; ERR="$(cat "$T/err.txt")"
+check "s9m yeni klasörde dosya oluşturan ve izlenen dosyayı değiştiren run exit 0" eq "$RC" 0
+RB_DIR_INV="$(cat "$RB_DIR_TASKS/rb-newdir.md.files" 2>/dev/null)"
+check "s9n envanter yeni klasör ç/a.txt satırını içerir, klasör satırı içermez" eq "$(has "$RB_DIR_INV" '?? yeni klasör ç/a.txt' && has "$RB_DIR_INV" ' M izlenen.txt' && ! printf '%s\n' "$RB_DIR_INV" | tr -d '\r' | grep -qE '/$' && echo ok)" ok
+OUT="$(cd "$RB_DIR_REPO" && bash "$AGY_RUN" rollback "$RB_DIR_TASKS/rb-newdir.md" --yes 2>"$T/err.txt")"; RC=$?; ERR="$(cat "$T/err.txt")"
+check "s9o yeni klasörlü görev sonrası rollback --yes exit 0" eq "$RC" 0
+check "s9p değişen dosya geri alınır, yeni dosya silinir, .files silinir" eq "$([ "$(tr -d '\r' < "$RB_DIR_REPO/izlenen.txt")" = "ilk hal" ] && [ ! -e "$RB_DIR_REPO/yeni klasör ç/a.txt" ] && [ ! -e "$RB_DIR_TASKS/rb-newdir.md.files" ] && echo ok)" ok
+
 # gerçek nabız dosyalarına YAZILMADI
 SHA_AFTER="$(real_sha)"
 check "z1 gerçek pulse.tsv/usage-log/permission-denials/attempts.tsv/agy.lock/runs değişmedi" eq "$SHA_BEFORE" "$SHA_AFTER"
